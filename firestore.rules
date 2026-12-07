@@ -287,3 +287,129 @@ service cloud.firestore {
     }
   }
 }
+)
+        && request.resource.data.memberIds is list
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.memberCount == request.resource.data.memberIds.size()
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
+        && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.createdBy == request.auth.uid
+      ) || (
+        signedIn()
+        && resource.data.inviteCode is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberIds',
+          'memberCount',
+          'updatedAt'
+        ])
+        && resource.data.memberIds is list
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && !(request.auth.uid in resource.data.memberIds)
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.memberCount == resource.data.memberCount + 1
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
+        && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'member'
+        && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined'
+        && getAfter(memberPath(tripId, request.auth.uid)).data.inviteCode == resource.data.inviteCode;
+
+      allow delete: if false;
+
+      match /members/{memberId} {
+        allow get: if signedIn() && (memberId == request.auth.uid || isTripMember(tripId));
+        allow list: if isTripMember(tripId);
+
+        allow create: if signedIn()
+          && memberId == request.auth.uid
+          && (
+            (
+              request.resource.data.keys().hasOnly([
+                'userId',
+                'name',
+                'email',
+                'role',
+                'status',
+                'joinedAt'
+              ])
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.role == 'admin'
+              && request.resource.data.status == 'joined'
+              && request.resource.data.joinedAt is timestamp
+              && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid
+            )
+            ||
+            (
+              request.resource.data.keys().hasOnly([
+                'userId',
+                'name',
+                'email',
+                'role',
+                'status',
+                'joinedAt',
+                'inviteCode'
+              ])
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.role == 'member'
+              && request.resource.data.status == 'joined'
+              && request.resource.data.joinedAt is timestamp
+              && request.resource.data.inviteCode is string
+              && exists(inviteCodePath(request.resource.data.inviteCode))
+              && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
+              && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
+            )
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /stops/{stopId} {
+        allow get, list: if isTripMember(tripId);
+
+        allow create: if isTripAdminAfterCreate(tripId)
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'order',
+            'arrivalAt',
+            'departureAt',
+            'stayDuration',
+            'notes',
+            'modeToNext'
+          ])
+          && request.resource.data.id == stopId
+          && request.resource.data.name is string
+          && request.resource.data.order is number;
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /inviteCodes/{code} {
+      allow get: if signedIn() && resource.data.status == 'active';
+      allow list: if false;
+
+      allow create: if signedIn()
+        && code.matches('^[A-Z0-9]{6}$')
+        && !exists(inviteCodePath(code))
+        && request.resource.data.keys().hasOnly([
+          'tripId',
+          'createdBy',
+          'createdAt',
+          'status'
+        ])
+        && request.resource.data.tripId is string
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.status == 'active'
+        && getAfter(tripPath(request.resource.data.tripId)).data.inviteCode == code
+        && getAfter(tripPath(request.resource.data.tripId)).data.createdBy == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
