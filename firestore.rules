@@ -302,11 +302,13 @@ service cloud.firestore {
           || isTripParticipant(tripId)
         );
 
+      // Keep owner-created and joined-member queries independently provable.
       allow list: if signedIn()
-        && (
-          resource.data.createdBy == request.auth.uid
-          || (resource.data.memberIds is list && request.auth.uid in resource.data.memberIds)
-        );
+        && resource.data.createdBy == request.auth.uid;
+
+      allow list: if signedIn()
+        && resource.data.memberIds is list
+        && request.auth.uid in resource.data.memberIds;
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
