@@ -79,6 +79,7 @@ function AuthForm({
   mode,
   onModeChange,
   inviteCode,
+  onSuccess,
 }: Omit<AuthDialogProps, 'open' | 'onOpenChange'>) {
   const id = useId()
   const [values, setValues] = useState({ fullName: '', email: '', password: '', confirmPassword: '' })
