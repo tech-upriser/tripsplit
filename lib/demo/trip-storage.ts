@@ -1,5 +1,6 @@
 import type { DashboardUser } from '@/lib/types/dashboard'
 import type { TripExpense } from '@/lib/types/expense'
+import type { TripSettlement } from '@/lib/types/settlement'
 import type { CreateTripInput, TripWorkspaceMember } from '@/lib/types/trip'
 
 const STORAGE_KEY = 'tripsplit:demo-trips:v1'
@@ -12,6 +13,9 @@ export interface StoredDemoTrip {
   trip: CreateTripInput
   members: TripWorkspaceMember[]
   expenses: TripExpense[]
+  settlements: TripSettlement[]
+  status: 'active' | 'closed'
+  closedAt?: string
 }
 
 function nameFromEmail(email: string) {
@@ -43,6 +47,27 @@ function isTripExpense(value: unknown): value is TripExpense {
     typeof expense.currency === 'string' &&
     typeof expense.paidByMemberId === 'string' &&
     Array.isArray(expense.splits)
+  )
+}
+
+function isTripSettlement(value: unknown): value is TripSettlement {
+  if (!value || typeof value !== 'object') return false
+  const settlement = value as Partial<TripSettlement>
+  return (
+    typeof settlement.id === 'string' &&
+    typeof settlement.fromMemberId === 'string' &&
+    typeof settlement.toMemberId === 'string' &&
+    settlement.fromMemberId !== settlement.toMemberId &&
+    typeof settlement.amountMinor === 'number' &&
+    Number.isSafeInteger(settlement.amountMinor) &&
+    settlement.amountMinor > 0 &&
+    typeof settlement.currency === 'string' &&
+    typeof settlement.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(settlement.date) &&
+    typeof settlement.createdAt === 'string' &&
+    settlement.createdAt.length > 0 &&
+    (settlement.status === 'recorded' || settlement.status === 'voided') &&
+    (settlement.voidedAt === undefined || typeof settlement.voidedAt === 'string')
   )
 }
 
@@ -109,6 +134,9 @@ function normalizeStoredDemoTrip(value: unknown): StoredDemoTrip | undefined {
     } as CreateTripInput,
     members,
     expenses: Array.isArray(candidate.expenses) ? candidate.expenses.filter(isTripExpense) : [],
+    settlements: Array.isArray(candidate.settlements) ? candidate.settlements.filter(isTripSettlement) : [],
+    status: candidate.status === 'closed' ? 'closed' : 'active',
+    closedAt: typeof candidate.closedAt === 'string' ? candidate.closedAt : undefined,
   }
 }
 
@@ -184,6 +212,8 @@ export function saveDemoTrip(
       })),
     ],
     expenses: [],
+    settlements: [],
+    status: 'active',
   }
 
   writeStoredDemoTrips([record, ...listStoredDemoTrips()])
