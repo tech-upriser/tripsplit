@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#183D32"/><path d="M9 22.5c0-5 4-5.5 7-6.5s7-1.5 7-6.5" fill="none" stroke="#F8F7F2" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 4"/><circle cx="9" cy="22.5" r="3" fill="#F8F7F2"/><circle cx="23" cy="9.5" r="3" fill="#E4775D"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title">
+  <title id="title">TripSplit</title>
+  <path fill="#183D32" d="M10 12 56 30v102L10 148z"/>
+  <path fill="#AFC2A9" d="m60 30 46-18v120l-46 16z"/>
+  <path fill="#E4775D" d="m112 12 38 18v38l-38 40z"/>
+  <path fill="#183D32" d="m112 116 38-40v56l-38 16z"/>
+  <path d="M29 119c2-20 14-28 28-33 15-6 25 7 39 8 19 2 34-9 42-34" fill="none" stroke="#F8F7F2" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="1 10"/>
+  <circle cx="29" cy="119" r="5" fill="#F8F7F2"/>
+  <circle cx="86" cy="94" r="5" fill="#F8F7F2"/>
+  <path fill="#F8F7F2" d="M137 31c-7.2 0-13 5.8-13 13 0 9.1 13 24.4 13 24.4S150 53.1 150 44c0-7.2-5.8-13-13-13Z"/>
+  <circle cx="137" cy="44" r="5.5" fill="#E4775D"/>
+</svg>
