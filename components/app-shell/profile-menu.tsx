@@ -51,7 +51,7 @@ export function ProfileMenu({
       </PopoverTrigger>
       <PopoverContent side={side} align={align} sideOffset={10} className="w-72 gap-0 rounded-2xl p-0 shadow-lift">
         <div className="flex items-center gap-3 p-4">
-          <MemberAvatar name={user.displayName} className="size-11" />
+          <MemberAvatar name={displayName} className="size-11" />
           <div className="flex min-w-0 flex-col">
             <p className="truncate font-serif text-lg font-semibold text-primary">{displayName}</p>
             <p className="truncate text-sm text-muted-foreground">{email}</p>
