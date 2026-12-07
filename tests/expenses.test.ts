@@ -111,6 +111,10 @@ describe('lib/trips/expenses — currency precision & parsing', () => {
         'NaN',
         'Infinity',
         '10 00',
+        ',100',
+        '1,,000',
+        '12,34',
+        '100,00,000',
       ]
       for (const value of invalidInputs) {
         expect(parseAmountToMinor(value, 'USD'), `Expected "${value}" to be rejected`).toBeNull()
@@ -273,6 +277,11 @@ describe('lib/trips/expenses — splitting logic', () => {
       expect(
         exactSplitsMatchTotal(1_000, [{ memberId: 'aman', amountMinor: Number.NaN }]),
       ).toBe(false)
+      expect(exactSplitsMatchTotal(1_000, [{ memberId: '', amountMinor: 1_000 }])).toBe(false)
+      expect(exactSplitsMatchTotal(1_000, [
+        { memberId: 'aman', amountMinor: 500 },
+        { memberId: 'aman', amountMinor: 500 },
+      ])).toBe(false)
       expect(
         exactSplitsMatchTotal(Number.MAX_SAFE_INTEGER + 1, [
           { memberId: 'aman', amountMinor: Number.MAX_SAFE_INTEGER + 1 },

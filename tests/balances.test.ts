@@ -523,6 +523,7 @@ describe('lib/trips/balances — settlements & reconciliation', () => {
       summary.totalSettledMinor,
       'Duplicate settlement IDs must not double-count totalSettledMinor',
     ).toBe(5_000)
+    expect(summary.settlementIssues.map((issue) => issue.code)).toContain('duplicate-settlement')
   })
 })
 

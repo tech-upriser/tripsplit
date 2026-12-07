@@ -44,6 +44,7 @@ export type SettlementIssueCode =
   | 'self-transfer'
   | 'invalid-date'
   | 'invalid-status'
+  | 'duplicate-settlement'
 
 export interface SettlementIssue {
   settlementId: string
@@ -221,9 +222,20 @@ export function computeTripBalances(ledger: LedgerInput): TripBalanceSummary {
   }
 
   const settlementIssues: SettlementIssue[] = []
+  const seenSettlementIds = new Set<string>()
   let totalSettledMinor = 0
 
   for (const settlement of ledger.settlements) {
+    if (seenSettlementIds.has(settlement.id)) {
+      settlementIssues.push({
+        settlementId: settlement.id,
+        code: 'duplicate-settlement',
+        message: 'More than one settlement record uses this ID. Only the first record is considered.',
+      })
+      continue
+    }
+    seenSettlementIds.add(settlement.id)
+
     if (settlement.status === 'voided') continue
     const issues = validateSettlement(settlement, memberIds, ledger.currency)
     if (issues.length > 0) {

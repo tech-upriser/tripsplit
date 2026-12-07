@@ -23,7 +23,7 @@ function byRemainingDesc(a: Party, b: Party) {
 /** Produces a deterministic, low-payment plan using exact integer minor units. */
 export function simplifyDebts(balances: readonly NetBalance[], currency: string): SuggestedTransfer[] {
   const seen = new Set<string>()
-  let sum = 0
+  let sum = BigInt(0)
 
   for (const balance of balances) {
     if (!Number.isSafeInteger(balance.netMinor)) {
@@ -31,10 +31,9 @@ export function simplifyDebts(balances: readonly NetBalance[], currency: string)
     }
     if (seen.has(balance.memberId)) throw new Error('Duplicate balance for ' + balance.memberId + '.')
     seen.add(balance.memberId)
-    sum += balance.netMinor
-    if (!Number.isSafeInteger(sum)) throw new RangeError('Combined balances are too large to calculate safely.')
+    sum += BigInt(balance.netMinor)
   }
-  if (sum !== 0) throw new Error('Balances must sum to zero before they can be settled.')
+  if (sum !== BigInt(0)) throw new Error('Balances must sum to zero before they can be settled.')
 
   let creditors: Party[] = balances
     .filter((balance) => balance.netMinor > 0)
