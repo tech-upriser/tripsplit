@@ -91,7 +91,11 @@ service cloud.firestore {
           || hasActiveInvite(tripId)
         );
 
-      allow list: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow list: if signedIn()
+        && (
+          resource.data.createdBy == request.auth.uid
+          || (resource.data.memberIds is list && request.auth.uid in resource.data.memberIds)
+        );
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
@@ -164,7 +168,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /members/{memberId} {
-        allow get, list: if isTripMember(tripId);
+        allow get: if signedIn() && (memberId == request.auth.uid || isTripMember(tripId));
+        allow list: if isTripMember(tripId);
 
         allow create: if signedIn()
           && memberId == request.auth.uid
@@ -203,7 +208,6 @@ service cloud.firestore {
               && exists(inviteCodePath(request.resource.data.inviteCode))
               && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
               && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
-              && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
             )
           );
 

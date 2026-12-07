@@ -61,7 +61,7 @@ export function toTripCardView(trip: TripSummary, today: DateKey): TripCardView 
     phase,
     dateLabel: formatDateRange(trip.startDate, trip.endDate, today),
     memberNames: members.map((member) => member.name),
-    travellerCount: members.length,
+    travellerCount: trip.memberCount ?? members.length,
     progress:
       phase === 'in-progress'
         ? {

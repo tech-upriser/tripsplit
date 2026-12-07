@@ -37,6 +37,8 @@ export interface TripSummary {
   route: string[]
   cover: { src: string; alt: string }
   members: TripMembership[]
+  /** Total joined members, when available from Firestore. */
+  memberCount?: number
   /** Draft itineraries are still being planned by the group. */
   itineraryStatus: 'draft' | 'confirmed'
 }

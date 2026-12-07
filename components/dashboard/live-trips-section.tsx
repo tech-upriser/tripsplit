@@ -52,53 +52,90 @@ export function LiveTripsSection({
 
     setLoading(true)
     setError('')
-    const ownTripsQuery = query(collection(db, 'trips'), where('memberIds', 'array-contains', authUser.uid))
+    const tripsCollection = collection(db, 'trips')
+    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', authUser.uid))
+    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', authUser.uid))
+    const ownRecords = new Map<string, TripSummary>()
+    const memberRecords = new Map<string, TripSummary>()
 
-    return onSnapshot(
+    function mergeRecords() {
+      const merged = new Map([...ownRecords, ...memberRecords])
+      setTrips(sortTrips([...merged.values()], today))
+      setLoading(false)
+    }
+
+    function toTripSummary(tripDoc: (typeof ownRecords extends Map<string, infer T> ? T : never) | any): TripSummary | null {
+      const data = tripDoc.data()
+      const route = Array.isArray(data.route) ? data.route : []
+      if (
+        typeof data.name !== 'string' ||
+        typeof data.destination !== 'string' ||
+        typeof data.startDate !== 'string' ||
+        typeof data.endDate !== 'string' ||
+        !route.every((stop: unknown) => typeof stop === 'string')
+      ) return null
+
+      return {
+        id: tripDoc.id,
+        name: data.name,
+        destination: data.destination,
+        startDate: data.startDate,
+        endDate: data.endDate,
+        route,
+        cover:
+          data.cover && typeof data.cover.src === 'string' && typeof data.cover.alt === 'string'
+            ? data.cover
+            : {
+                src: '/images/udaipur-lake.png',
+                alt: `${data.destination} travel cover`,
+              },
+        members: [{
+          userId: authUser.uid,
+          name: authUser.displayName || authUser.email?.split('@')[0] || 'You',
+        }],
+        memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
+        itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',
+      }
+    }
+
+    const unsubscribeOwner = onSnapshot(
       ownTripsQuery,
       (snapshot) => {
-        const records = snapshot.docs
-          .map((tripDoc) => {
-            const data = tripDoc.data()
-            const candidate = {
-              id: tripDoc.id,
-              name: data.name,
-              destination: data.destination,
-              startDate: data.startDate,
-              endDate: data.endDate,
-              route: data.route,
-              cover:
-                data.cover && typeof data.cover.src === 'string' && typeof data.cover.alt === 'string'
-                  ? data.cover
-                  : {
-                      src: '/images/udaipur-lake.png',
-                      alt: `${typeof data.destination === 'string' ? data.destination : 'Trip'} travel cover`,
-                    },
-              members: [
-                {
-                  userId: authUser.uid,
-                  name: typeof data.createdByName === 'string' ? data.createdByName : authUser.displayName || 'You',
-                },
-              ],
-              itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',
-            }
-            return isTripSummary(candidate) ? candidate : null
-          })
-          .filter((trip): trip is TripSummary => trip !== null)
-
-        setTrips(sortTrips(records, today))
-        setLoading(false)
+        ownRecords.clear()
+        for (const tripDoc of snapshot.docs) {
+          const trip = toTripSummary(tripDoc)
+          if (trip) ownRecords.set(trip.id, trip)
+        }
+        mergeRecords()
       },
       (snapshotError) => {
-        console.error('Could not load TripSplit trips from Firestore.', snapshotError)
-        setError(
-          snapshotError.code === 'permission-denied'
-            ? 'Firestore denied access to your trips. Deploy the latest firestore.rules file and sign in again.'
-            : 'Your saved trips could not be loaded. Check your connection and try again.',
-        )
+        console.error('Could not load owner-created TripSplit trips.', snapshotError)
+        setError('Your trips could not be loaded. Check Firestore permissions and try again.')
         setLoading(false)
       },
     )
+
+    const unsubscribeMember = onSnapshot(
+      memberTripsQuery,
+      (snapshot) => {
+        memberRecords.clear()
+        for (const tripDoc of snapshot.docs) {
+          const trip = toTripSummary(tripDoc)
+          if (trip) memberRecords.set(trip.id, trip)
+        }
+        mergeRecords()
+      },
+      (snapshotError) => {
+        console.error('Could not load joined TripSplit trips.', snapshotError)
+        setError('Trips you have joined could not be loaded. Check Firestore permissions and try again.')
+        setLoading(false)
+      },
+    )
+
+    return () => {
+      unsubscribeOwner()
+      unsubscribeMember()
+    }
   }, [authUser, authLoading, today])
 
   if (authLoading || loading) {
