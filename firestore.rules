@@ -208,6 +208,14 @@ service cloud.firestore {
         && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'member'
         && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'left'
         && getAfter(memberPath(tripId, request.auth.uid)).data.leftAt is timestamp
+      ) || (
+        // Active members may bump only the trip ledger version atomically
+        // with an expense or settlement mutation.
+        signedIn()
+        && isTripMember(tripId)
+        && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt == request.time
       );
 
       allow delete: if false;
@@ -254,15 +262,7 @@ service cloud.firestore {
               && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
               && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
             )
-          ) || (
-        // Active members bump the shared ledger version in the same transaction
-        // as every expense or settlement mutation.
-        signedIn()
-        && isTripMember(tripId)
-        && resource.data.status == 'active'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
-        && request.resource.data.updatedAt == request.time
-      );
+          );
         allow update: if signedIn()
           && memberId == request.auth.uid
           && resource.data.role == 'member'
