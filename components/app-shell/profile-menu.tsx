@@ -57,7 +57,7 @@ export function ProfileMenu({
             className="flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-muted"
           >
             <CircleUserRound className="size-4 text-muted-foreground" aria-hidden="true" />
-            Profile &amp; balances
+            Profile &amp; account
           </Link>
           <Link
             href="/"

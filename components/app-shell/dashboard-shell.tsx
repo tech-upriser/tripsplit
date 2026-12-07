@@ -13,12 +13,14 @@ export function DashboardShell({
   scenario,
   basePath,
   inviteCode,
+  showDemoBanner = true,
   children,
 }: {
   view: DashboardView
   scenario: DemoScenario
   basePath: DashboardRoutePath
   inviteCode?: string
+  showDemoBanner?: boolean
   children: React.ReactNode
 }) {
   const isDemo = view.source === 'demo'
@@ -36,7 +38,7 @@ export function DashboardShell({
             notifications={view.notifications}
           />
           <main className="mx-auto flex max-w-6xl flex-col gap-8 px-5 pt-6 pb-32 md:px-8 md:pt-8 lg:pb-16">
-            {isDemo && <DemoDataBanner scenario={scenario} basePath={basePath} />}
+            {isDemo && showDemoBanner && <DemoDataBanner scenario={scenario} basePath={basePath} />}
             {children}
           </main>
         </div>

@@ -90,7 +90,7 @@ export function AppSidebar({
           <MemberAvatar name={user.displayName} className="size-9" />
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-semibold text-foreground">{user.displayName}</span>
-            <span className="truncate text-xs text-muted-foreground">Profile &amp; balances</span>
+            <span className="truncate text-xs text-muted-foreground">Profile &amp; account</span>
           </span>
         </Link>
       </div>

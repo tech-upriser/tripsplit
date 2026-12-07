@@ -4,6 +4,7 @@ import Link from 'next/link'
 
 import { DashboardShell } from '@/components/app-shell/dashboard-shell'
 import { navHref } from '@/components/app-shell/nav-items'
+import { BalancesSummary } from '@/components/dashboard/balances-summary'
 import { FeaturedJourney } from '@/components/dashboard/featured-journey'
 import { FirstTripEmptyState } from '@/components/dashboard/first-trip-empty-state'
 import { Welcome } from '@/components/dashboard/welcome'
@@ -54,6 +55,7 @@ export default async function HomeDashboardPage({
         ) : (
           <FirstTripEmptyState />
         )}
+        {view.hasTrips && <BalancesSummary balances={view.balances} />}
       </div>
     </DashboardShell>
   )
