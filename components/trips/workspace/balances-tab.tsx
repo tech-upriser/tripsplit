@@ -25,15 +25,46 @@ export function BalancesTab({
   onRecord,
   onVoid,
   onSelectTab,
+  currentUserId,
+  isAdmin = false,
+  canSettle = true,
 }: {
   report: TripReport
   members: TripWorkspaceMember[]
   settlements: TripSettlement[]
-  onRecord: (transfer: SuggestedTransfer) => string | null
-  onVoid: (settlementId: string) => string | null
+  onRecord: (transfer: SuggestedTransfer) => string | null | Promise<string | null>
+  onVoid: (settlementId: string) => string | null | Promise<string | null>
   onSelectTab: (tab: TripWorkspaceTab) => void
+  currentUserId?: string
+  isAdmin?: boolean
+  canSettle?: boolean
 }) {
   const [error, setError] = useState('')
+  const [pendingAction, setPendingAction] = useState<string | null>(null)
+
+  async function handleRecord(transfer: SuggestedTransfer) {
+    setPendingAction(`record:${transfer.fromMemberId}:${transfer.toMemberId}`)
+    setError('')
+    try {
+      setError(await onRecord(transfer) ?? '')
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'This payment could not be recorded.')
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
+  async function handleVoid(settlementId: string) {
+    setPendingAction(`void:${settlementId}`)
+    setError('')
+    try {
+      setError(await onVoid(settlementId) ?? '')
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'This payment could not be undone.')
+    } finally {
+      setPendingAction(null)
+    }
+  }
   const { summary, plan } = report
   const currency = summary.currency
   const nameOf = (memberId: string) => members.find((member) => member.id === memberId)?.name ?? 'Former member'
@@ -149,9 +180,11 @@ export function BalancesTab({
                       type="button"
                       size="lg"
                       data-testid="settlement-mark-paid-button"
-                      onClick={() => setError(onRecord(transfer) ?? '')}
+                      disabled={!canSettle || pendingAction !== null}
+                      onClick={() => void handleRecord(transfer)}
                     >
-                      <Check data-icon="inline-start" aria-hidden="true" /> Mark as paid
+                      <Check data-icon="inline-start" aria-hidden="true" />
+                      {pendingAction?.startsWith('record:') ? 'Saving…' : 'Mark as paid'}
                     </Button>
                   </div>
                 </li>
@@ -196,11 +229,12 @@ export function BalancesTab({
                     </div>
                     {voided ? (
                       <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">Undone</span>
-                    ) : (
-                      <Button type="button" size="xs" variant="ghost" data-testid="settlement-undo-button" onClick={() => setError(onVoid(settlement.id) ?? '')}>
-                        <Undo2 data-icon="inline-start" aria-hidden="true" /> Undo
+                    ) : (isAdmin || !currentUserId || settlement.createdBy === currentUserId) ? (
+                      <Button type="button" size="xs" variant="ghost" disabled={!canSettle || pendingAction !== null} data-testid="settlement-undo-button" onClick={() => void handleVoid(settlement.id)}>
+                        <Undo2 data-icon="inline-start" aria-hidden="true" />
+                        {pendingAction === `void:${settlement.id}` ? 'Undoing…' : 'Undo'}
                       </Button>
-                    )}
+                    ) : null}
                   </li>
                 )
               })}
