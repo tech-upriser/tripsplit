@@ -51,7 +51,7 @@ export default async function ProfilePage({
                 data-testid="profile-demo-badge"
                 className="mt-1 w-fit rounded-full border border-primary/15 px-2 py-0.5 text-[0.6875rem] font-medium tracking-wide text-primary/80"
               >
-                Demo account
+                Sample profile
               </span>
             )}
           </div>
@@ -103,7 +103,7 @@ function DemoProfileNotice({ scenario }: { scenario: DemoScenario }) {
     >
       <Info className="mt-0.5 size-4 shrink-0 opacity-70" strokeWidth={1.75} aria-hidden="true" />
       <p>
-        You&apos;re viewing a demo profile. Your account isn&apos;t connected yet.{' '}
+        This screen still shows sample profile and trip data. Your real account and shared trips will appear here after Firestore is connected.{' '}
         <Link
           href={isFirstTime ? '/profile?preview=trips' : '/profile?preview=first-time'}
           data-testid="profile-demo-scenario-link"
