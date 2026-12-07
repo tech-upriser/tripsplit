@@ -318,8 +318,9 @@ describe('TripSplit Firestore security rules', () => {
           where('memberIds', 'array-contains', MEMBER_UID),
         )),
       )
-      if (memberTrips.docs.length !== 1 || memberTrips.docs[0]?.id !== TRIP_ID) {
-        throw new Error('The joined-trip query did not return the expected member trip.')
+      const memberTripIds = new Set(memberTrips.docs.map((trip) => trip.id))
+      if (!memberTripIds.has(TRIP_ID) || !memberTripIds.has(CLOSED_TRIP_ID)) {
+        throw new Error('The joined-trip query did not return both trips containing this member UID.')
       }
 
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
