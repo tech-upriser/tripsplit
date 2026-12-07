@@ -2,6 +2,7 @@
 
 import {
   ArrowLeft,
+  ArrowRight,
   CalendarDays,
   Car,
   Clock3,
@@ -9,7 +10,6 @@ import {
   Compass,
   Info,
   MapPin,
-  Share2,
   Users,
 } from 'lucide-react'
 import Image from 'next/image'
@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react'
 
 import { Logo } from '@/components/brand/logo'
 import { MemberAvatar } from '@/components/shared/member-avatar'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { getStoredDemoTrip, type StoredDemoTrip } from '@/lib/demo/trip-storage'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
 
@@ -71,11 +71,12 @@ function WorkspaceMissing() {
         Demo trips are saved locally to the browser where they were created. Open the same browser and device, or
         create another trip preview.
       </p>
-      <Link href="/home?preview=trips">
-        <Button type="button" size="touch">
-          <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-          Back to your journeys
-        </Button>
+      <Link
+        href="/home?preview=trips"
+        className={buttonVariants({ size: 'touch' })}
+      >
+        <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+        Back to your journeys
       </Link>
     </main>
   )
@@ -282,11 +283,12 @@ function TripWorkspaceContent({ record }: { record: StoredDemoTrip }) {
               </p>
             </section>
 
-            <Link href="/trips/new" className="w-full">
-              <Button type="button" variant="outline" className="w-full">
-                <Compass data-icon="inline-start" aria-hidden="true" />
-                Plan another journey
-              </Button>
+            <Link
+              href="/trips/new"
+              className={buttonVariants({ variant: 'outline', className: 'w-full' })}
+            >
+              <Compass data-icon="inline-start" aria-hidden="true" />
+              Plan another journey
             </Link>
           </aside>
         </div>
@@ -298,7 +300,7 @@ function TripWorkspaceContent({ record }: { record: StoredDemoTrip }) {
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
           >
             Return to your journeys
-            <Share2 className="size-4" aria-hidden="true" />
+            <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
         </div>
       </main>
