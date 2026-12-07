@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useRouter } from 'next/navigation'
 
 import { AuthDialog, type AuthMode } from '@/components/auth/auth-dialog'
+import { syncUserProfile } from '@/lib/data/user-profile-repository'
+import { toast } from 'sonner'
 import { authService, type AuthResult, type AuthUser } from '@/lib/auth/auth-service'
 
 interface OpenAuthOptions {
@@ -33,6 +35,13 @@ export function AuthDialogProvider({ children }: { children: React.ReactNode }) 
     const unsubscribe = authService.subscribe((user) => {
       setAuthUser(user)
       setAuthLoading(false)
+
+      if (user) {
+        void syncUserProfile(user).catch((error: unknown) => {
+          console.error('TripSplit could not sync the signed-in user profile to Firestore.', error)
+          toast.error('You are signed in, but your profile could not be saved. Check that Cloud Firestore is created and its security rules are deployed.')
+        })
+      }
     })
     return unsubscribe
   }, [])

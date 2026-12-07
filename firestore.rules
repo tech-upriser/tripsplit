@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validUserProfile(userId) {
+      return request.resource.data.uid == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.email is string
+        && (
+          request.resource.data.photoURL == null
+          || request.resource.data.photoURL is string
+        )
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.lastLoginAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow read: if signedInAs(userId);
+
+      allow create: if signedInAs(userId)
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt'
+        ])
+        && validUserProfile(userId);
+
+      allow update: if signedInAs(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validUserProfile(userId);
+
+      allow delete: if false;
+    }
+
+    // All other collections remain closed until their membership and role
+    // checks are introduced in the corresponding feature milestone.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
