@@ -37,13 +37,14 @@ export function CreateTripWizard({
   isDemo: boolean
 }) {
   const router = useRouter()
-  const { authUser, authLoading, openAuth } = useAuthDialog()
+  const { authUser, userProfile, authLoading, openAuth } = useAuthDialog()
+  const activeDisplayName = userProfile?.displayName || authUser?.displayName || 'TripSplit traveller'
   const activeCreator: DashboardUser = authUser
     ? {
         id: authUser.uid,
-        displayName: authUser.displayName || authUser.email?.split('@')[0] || 'TripSplit traveller',
-        firstName: (authUser.displayName || authUser.email?.split('@')[0] || 'traveller').split(/\s+/)[0],
-        email: authUser.email || '',
+        displayName: activeDisplayName,
+        firstName: activeDisplayName.split(/\s+/)[0] || 'Traveller',
+        email: '',
       }
     : creator
   const hasLiveAccount = Boolean(authUser)

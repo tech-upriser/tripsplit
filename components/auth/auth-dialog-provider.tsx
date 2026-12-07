@@ -8,6 +8,7 @@ import { AuthDialog, type AuthMode } from '@/components/auth/auth-dialog'
 import { authService, type AuthResult, type AuthUser } from '@/lib/auth/auth-service'
 import { postAuthDestination, rememberInviteIntent, takeInviteIntent } from '@/lib/auth/invite-intent'
 import {
+  consumeRecentSignup,
   syncUserProfile,
   takePreferredTripSplitId,
   updateUserDisplayName,
@@ -53,9 +54,30 @@ export function AuthDialogProvider({ children }: { children: React.ReactNode }) 
       }
 
       const preferredHandle = takePreferredTripSplitId()
+      const recentSignup = consumeRecentSignup()
       void syncUserProfile(user, preferredHandle)
         .then((profile) => {
-          if (active) setUserProfile(profile)
+          if (!active) return
+          setUserProfile(profile)
+
+          if (recentSignup && profile.tripSplitId) {
+            const requested = recentSignup.requestedHandle
+            const fellBack = Boolean(requested && requested !== profile.handle)
+            const description = fellBack
+              ? `@${requested} was just claimed by another account, so your unique TripSplit ID is ${profile.tripSplitId}.`
+              : `Share ${profile.tripSplitId} so friends can invite you to trips without sharing your email.`
+
+            toast.success(`Your TripSplit ID is ${profile.tripSplitId}`, {
+              description,
+              duration: 9000,
+              action: {
+                label: 'Copy ID',
+                onClick: () => {
+                  void navigator.clipboard?.writeText(profile.tripSplitId)
+                },
+              },
+            })
+          }
         })
         .catch((error: unknown) => {
           console.error('TripSplit could not sync the signed-in user profile.', error)

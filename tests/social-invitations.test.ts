@@ -138,4 +138,46 @@ describe('Deterministic invitation IDs and invite intent persistence', () => {
     expect(postAuthDestination('RJ24XQ')).toBe('/home?join=RJ24XQ')
     expect(postAuthDestination(null)).toBe('/home')
   })
+
+  it('tracks preferred custom TripSplit IDs and recent signup announcements while ignoring invalid handles', async () => {
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => {
+            store.set(key, value)
+          },
+          removeItem: (key: string) => {
+            store.delete(key)
+          },
+        },
+      },
+    })
+
+    const {
+      consumeRecentSignup,
+      markRecentSignup,
+      rememberPreferredTripSplitId,
+      takePreferredTripSplitId,
+    } = await import('@/lib/data/user-profile-repository')
+
+    // Ignores reserved/invalid handles
+    rememberPreferredTripSplitId('@admin')
+    expect(takePreferredTripSplitId()).toBeNull()
+
+    // Persists and consumes valid handle once
+    rememberPreferredTripSplitId('@Shreya_4K8P')
+    expect(takePreferredTripSplitId()).toBe('shreya_4k8p')
+    expect(takePreferredTripSplitId()).toBeNull()
+
+    // Tracks recent signup for post-signup TripSplit ID announcement
+    markRecentSignup('@Riya_7M2Q')
+    expect(consumeRecentSignup()).toEqual({ requestedHandle: 'riya_7m2q' })
+    expect(consumeRecentSignup()).toBeNull()
+
+    markRecentSignup()
+    expect(consumeRecentSignup()).toEqual({ requestedHandle: null })
+  })
 })

@@ -616,14 +616,33 @@ describe('TripSplit Firestore security rules', () => {
       await assertFails(deleteDoc(doc(db, 'inviteCodes', INVITE_CODE)))
     })
 
-    it('allows joining once via valid invite code and rejects duplicate join attempts', async () => {
+    it('allows joining once via valid invite code without email and rejects duplicate or email-leaking joins', async () => {
       const db = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+
+      // Rejects invite-code join attempting to store email in shared member doc
+      const leakyJoin = writeBatch(db)
+      leakyJoin.set(doc(db, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        email: 'meera@example.com',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: INVITE_CODE,
+      })
+      leakyJoin.update(doc(db, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(leakyJoin.commit())
 
       const joinBatch = writeBatch(db)
       joinBatch.set(doc(db, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
         userId: NEW_JOINER_UID,
         name: 'Meera Kapoor',
-        email: 'meera@example.com',
+        tripSplitId: '@meera_7m2q',
         role: 'member',
         status: 'joined',
         joinedAt: serverTimestamp(),
@@ -641,7 +660,7 @@ describe('TripSplit Firestore security rules', () => {
       dupBatch.set(doc(db, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
         userId: NEW_JOINER_UID,
         name: 'Meera Kapoor',
-        email: 'meera@example.com',
+        tripSplitId: '@meera_7m2q',
         role: 'member',
         status: 'joined',
         joinedAt: serverTimestamp(),
@@ -678,7 +697,7 @@ describe('TripSplit Firestore security rules', () => {
       joinAsAdmin.set(doc(joinerDb, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
         userId: NEW_JOINER_UID,
         name: 'Attacker',
-        email: 'attacker@example.com',
+        tripSplitId: '@attacker_9k',
         role: 'admin',
         status: 'joined',
         joinedAt: serverTimestamp(),
@@ -764,7 +783,18 @@ describe('TripSplit Firestore security rules', () => {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
+      signupBatch.set(doc(shreyaDb, 'handleClaims', handle), {
+        claimed: true,
+        createdAt: serverTimestamp(),
+      })
       await assertSucceeds(signupBatch.commit())
+
+      // Unauthenticated visitors can check zero-PII handleClaims/{handle} by exact ID only,
+      // but CANNOT enumerate handleClaims or read publicProfiles/{handle}.
+      const anonDb = testEnv.unauthenticatedContext().firestore()
+      await assertSucceeds(getDoc(doc(anonDb, 'handleClaims', handle)))
+      await assertFails(getDocs(collection(anonDb, 'handleClaims')))
+      await assertFails(getDoc(doc(anonDb, 'publicProfiles', handle)))
 
       // Signed-in users can perform exact lookup on publicProfiles/{handle}
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
@@ -822,10 +852,39 @@ describe('TripSplit Firestore security rules', () => {
         }),
       )
       await assertFails(deleteDoc(doc(shreyaDb, 'publicProfiles', handle)))
+      await assertFails(deleteDoc(doc(shreyaDb, 'handleClaims', handle)))
     })
 
-    it('rejects writing email fields into new publicProfiles documents', async () => {
+    it('enforces reserved handles, underscore rules, and forbids email fields on new public profiles and trips', async () => {
       const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+
+      // Reserved handles and invalid underscore patterns rejected by rules
+      for (const badHandle of ['admin', 'tripsplit', 'support', 'aarav__1', 'aarav_']) {
+        const badBatch = writeBatch(db)
+        badBatch.set(doc(db, 'users', OUTSIDER_UID), {
+          uid: OUTSIDER_UID,
+          displayName: 'Aarav',
+          email: 'aarav@example.com',
+          photoURL: null,
+          handle: badHandle,
+          tripSplitId: `@${badHandle}`,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        })
+        badBatch.set(doc(db, 'publicProfiles', badHandle), {
+          uid: OUTSIDER_UID,
+          handle: badHandle,
+          tripSplitId: `@${badHandle}`,
+          displayName: 'Aarav',
+          photoURL: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+        await assertFails(badBatch.commit())
+      }
+
+      // Email field in publicProfiles rejected
       const handle = 'aarav_92jk'
       const batch = writeBatch(db)
       batch.set(doc(db, 'users', OUTSIDER_UID), {
@@ -850,6 +909,85 @@ describe('TripSplit Firestore security rules', () => {
         updatedAt: serverTimestamp(),
       })
       await assertFails(batch.commit())
+
+      // Creating a new trip containing createdByEmail or plannedInviteEmails is rejected
+      const tripId = 'trip-privacy-check'
+      const code = 'PR99AB'
+      const leakyTrip = writeBatch(db)
+      leakyTrip.set(doc(db, 'trips', tripId), {
+        name: 'Leaky Trip',
+        origin: 'Delhi',
+        destination: 'Shimla',
+        startDate: '2026-12-10',
+        endDate: '2026-12-14',
+        baseCurrency: 'INR',
+        description: '',
+        cover: null,
+        route: ['Delhi', 'Shimla'],
+        createdByEmail: 'aarav@example.com',
+        inviteCode: code,
+        memberIds: [OUTSIDER_UID],
+        createdBy: OUTSIDER_UID,
+        createdByName: 'Aarav',
+        status: 'active',
+        itineraryStatus: 'draft',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      leakyTrip.set(doc(db, 'trips', tripId, 'members', OUTSIDER_UID), {
+        userId: OUTSIDER_UID,
+        name: 'Aarav',
+        tripSplitId: `@${handle}`,
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+      })
+      leakyTrip.set(doc(db, 'inviteCodes', code), {
+        tripId,
+        createdBy: OUTSIDER_UID,
+        createdAt: serverTimestamp(),
+        status: 'active',
+      })
+      await assertFails(leakyTrip.commit())
+
+      // Privacy-safe trip creation without email fields succeeds
+      const cleanTrip = writeBatch(db)
+      cleanTrip.set(doc(db, 'trips', tripId), {
+        name: 'Clean Trip',
+        origin: 'Delhi',
+        destination: 'Shimla',
+        startDate: '2026-12-10',
+        endDate: '2026-12-14',
+        baseCurrency: 'INR',
+        description: '',
+        cover: null,
+        route: ['Delhi', 'Shimla'],
+        inviteCode: code,
+        memberIds: [OUTSIDER_UID],
+        createdBy: OUTSIDER_UID,
+        createdByName: 'Aarav',
+        status: 'active',
+        itineraryStatus: 'draft',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      cleanTrip.set(doc(db, 'trips', tripId, 'members', OUTSIDER_UID), {
+        userId: OUTSIDER_UID,
+        name: 'Aarav',
+        tripSplitId: `@${handle}`,
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+      })
+      cleanTrip.set(doc(db, 'inviteCodes', code), {
+        tripId,
+        createdBy: OUTSIDER_UID,
+        createdAt: serverTimestamp(),
+        status: 'active',
+      })
+      await assertSucceeds(cleanTrip.commit())
     })
   })
 

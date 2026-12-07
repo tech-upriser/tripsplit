@@ -30,7 +30,7 @@ export function LiveTripsSection({
   today: string
   justCreated?: boolean
 }) {
-  const { authUser, authLoading } = useAuthDialog()
+  const { authUser, userProfile, authLoading } = useAuthDialog()
   const [trips, setTrips] = useState<TripSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -44,6 +44,7 @@ export function LiveTripsSection({
     }
 
     const currentUser = authUser
+    const resolvedName = userProfile?.displayName || currentUser.displayName || 'You'
     const db = getFirestoreDb()
     if (!db) {
       setError('Trips are temporarily unavailable. Please try again shortly.')
@@ -92,7 +93,7 @@ export function LiveTripsSection({
               },
         members: [{
           userId: currentUser.uid,
-          name: currentUser.displayName || currentUser.email?.split('@')[0] || 'You',
+          name: resolvedName,
         }],
         memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
         itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',
@@ -137,7 +138,7 @@ export function LiveTripsSection({
       unsubscribeOwner()
       unsubscribeMember()
     }
-  }, [authUser, authLoading, today])
+  }, [authUser, userProfile?.displayName, authLoading, today])
 
   if (authLoading || loading) {
     return (

@@ -11,6 +11,7 @@ import {
 } from '@/lib/trips/user-id'
 
 const PREFERRED_ID_STORAGE_KEY = 'tripsplit:preferred-handle'
+const RECENT_SIGNUP_STORAGE_KEY = 'tripsplit:recent-signup'
 
 export interface UserProfile {
   uid: string
@@ -24,11 +25,18 @@ export interface UserProfile {
   lastLoginAt?: unknown
 }
 
+export type TripSplitIdAvailabilityStatus = 'available' | 'taken' | 'invalid' | 'unverified'
+
 export interface TripSplitIdAvailabilityResult {
   available: boolean
+  status: TripSplitIdAvailabilityStatus
   handle: string
   tripSplitId: string
   message?: string
+}
+
+export interface RecentSignupRecord {
+  requestedHandle: string | null
 }
 
 function displayNameFor(user: AuthUser) {
@@ -61,50 +69,116 @@ export function takePreferredTripSplitId(): string | null {
   }
 }
 
+export function markRecentSignup(requestedRawId?: string) {
+  const normalized = requestedRawId?.trim() && !validateTripSplitId(requestedRawId)
+    ? normalizeTripSplitHandle(requestedRawId)
+    : null
+  try {
+    window.sessionStorage.setItem(
+      RECENT_SIGNUP_STORAGE_KEY,
+      JSON.stringify({ requestedHandle: normalized } satisfies RecentSignupRecord),
+    )
+  } catch {
+    // Ignore storage failures in private browsing.
+  }
+}
+
+export function consumeRecentSignup(): RecentSignupRecord | null {
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_SIGNUP_STORAGE_KEY)
+    window.sessionStorage.removeItem(RECENT_SIGNUP_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<RecentSignupRecord>
+    return {
+      requestedHandle:
+        typeof parsed.requestedHandle === 'string' && !validateTripSplitId(parsed.requestedHandle)
+          ? normalizeTripSplitHandle(parsed.requestedHandle)
+          : null,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
- * Performs an exact-ID lookup on `publicProfiles/{handle}` to verify whether a
- * TripSplit ID is available without enumerating users.
+ * Performs an exact-ID lookup on the zero-PII `handleClaims/{handle}` index
+ * (and `publicProfiles/{handle}` when signed in) without enumerating users.
  */
 export async function checkTripSplitIdAvailability(rawId: string): Promise<TripSplitIdAvailabilityResult> {
   const validationError = validateTripSplitId(rawId)
   const handle = normalizeTripSplitHandle(rawId)
   const tripSplitId = formatTripSplitId(handle)
   if (validationError) {
-    return { available: false, handle, tripSplitId, message: validationError }
+    return {
+      available: false,
+      status: 'invalid',
+      handle,
+      tripSplitId,
+      message: validationError,
+    }
   }
 
   const db = getFirestoreDb()
   if (!db) {
     return {
       available: false,
+      status: 'unverified',
       handle,
       tripSplitId,
-      message: 'Availability check is temporarily unavailable. Please try again.',
+      message:
+        'Could not verify availability right now. If this ID is already claimed, TripSplit will assign a unique ID automatically.',
     }
   }
 
   try {
-    const snap = await getDoc(doc(db, 'publicProfiles', handle))
-    if (snap.exists()) {
+    const claimSnap = await getDoc(doc(db, 'handleClaims', handle))
+    if (claimSnap.exists()) {
       return {
         available: false,
+        status: 'taken',
         handle,
         tripSplitId,
-        message: `${tripSplitId} is already taken. Try another ID.`,
+        message: `${tripSplitId} is already taken. Try another ID or leave blank to auto-generate.`,
       }
     }
-    return { available: true, handle, tripSplitId }
+
+    const signedInUser = getFirebaseAuth()?.currentUser
+    if (signedInUser) {
+      const profileSnap = await getDoc(doc(db, 'publicProfiles', handle))
+      if (profileSnap.exists() && profileSnap.data().uid !== signedInUser.uid) {
+        return {
+          available: false,
+          status: 'taken',
+          handle,
+          tripSplitId,
+          message: `${tripSplitId} is already taken. Try another ID or leave blank to auto-generate.`,
+        }
+      }
+    }
+
+    return {
+      available: true,
+      status: 'available',
+      handle,
+      tripSplitId,
+      message: `${tripSplitId} is available.`,
+    }
   } catch {
-    // If unauthenticated during pre-signup check, rules require sign-in for exact lookup.
-    // Let the user proceed; the atomic transaction after signup enforces uniqueness.
-    return { available: true, handle, tripSplitId }
+    return {
+      available: false,
+      status: 'unverified',
+      handle,
+      tripSplitId,
+      message:
+        'Could not verify availability right now. If this ID is already claimed during signup, TripSplit will assign a unique ID automatically.',
+    }
   }
 }
 
 /**
- * Atomically creates/refreshes private `users/{uid}` and public `publicProfiles/{handle}`.
- * Ensures every user receives a unique, immutable lowercase handle and never writes
- * private email addresses into `publicProfiles`.
+ * Atomically creates/refreshes private `users/{uid}`, public `publicProfiles/{handle}`,
+ * and zero-PII `handleClaims/{handle}`. Ensures every user receives a unique, immutable
+ * lowercase handle and never writes private email addresses into public collections.
  */
 export async function syncUserProfile(user: AuthUser, preferredId?: string | null): Promise<UserProfile> {
   const db = getFirestoreDb()
@@ -136,8 +210,15 @@ export async function syncUserProfile(user: AuthUser, preferredId?: string | nul
     if (!handle) {
       if (preferredHandle) {
         const preferredRef = doc(db, 'publicProfiles', preferredHandle)
-        const preferredSnap = await transaction.get(preferredRef)
-        if (!preferredSnap.exists() || preferredSnap.data().uid === user.uid) {
+        const preferredClaimRef = doc(db, 'handleClaims', preferredHandle)
+        const [preferredSnap, preferredClaimSnap] = await Promise.all([
+          transaction.get(preferredRef),
+          transaction.get(preferredClaimRef),
+        ])
+        const claimedByOther =
+          (preferredSnap.exists() && preferredSnap.data().uid !== user.uid) ||
+          (preferredClaimSnap.exists() && (!preferredSnap.exists() || preferredSnap.data().uid !== user.uid))
+        if (!claimedByOther) {
           handle = preferredHandle
         }
       }
@@ -146,8 +227,15 @@ export async function syncUserProfile(user: AuthUser, preferredId?: string | nul
         for (let attempt = 0; attempt < 8; attempt += 1) {
           const candidate = generateCandidateHandle(existingDisplayName)
           const candidateRef = doc(db, 'publicProfiles', candidate)
-          const candidateSnap = await transaction.get(candidateRef)
-          if (!candidateSnap.exists() || candidateSnap.data().uid === user.uid) {
+          const candidateClaimRef = doc(db, 'handleClaims', candidate)
+          const [candidateSnap, candidateClaimSnap] = await Promise.all([
+            transaction.get(candidateRef),
+            transaction.get(candidateClaimRef),
+          ])
+          const claimedByOther =
+            (candidateSnap.exists() && candidateSnap.data().uid !== user.uid) ||
+            (candidateClaimSnap.exists() && (!candidateSnap.exists() || candidateSnap.data().uid !== user.uid))
+          if (!claimedByOther) {
             handle = candidate
             break
           }
@@ -161,7 +249,11 @@ export async function syncUserProfile(user: AuthUser, preferredId?: string | nul
 
     const tripSplitId = formatTripSplitId(handle)
     const publicRef = doc(db, 'publicProfiles', handle)
-    const publicSnap = await transaction.get(publicRef)
+    const claimRef = doc(db, 'handleClaims', handle)
+    const [publicSnap, claimSnap] = await Promise.all([
+      transaction.get(publicRef),
+      transaction.get(claimRef),
+    ])
 
     const resolvedName = existingSnap.exists() ? existingDisplayName : fallbackName
     const resolvedPhoto = user.photoURL ?? (typeof existingData?.photoURL === 'string' ? existingData.photoURL : null)
@@ -210,6 +302,13 @@ export async function syncUserProfile(user: AuthUser, preferredId?: string | nul
         photoURL: resolvedPhoto,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      })
+    }
+
+    if (!claimSnap.exists()) {
+      transaction.set(claimRef, {
+        claimed: true,
+        createdAt: serverTimestamp(),
       })
     }
 

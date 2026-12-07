@@ -1,7 +1,7 @@
 'use client'
 
-import { Info, Loader2, Ticket } from 'lucide-react'
-import { useId, useState } from 'react'
+import { CheckCircle2, Info, Loader2, Ticket, XCircle } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
 
 import { LogoMark } from '@/components/brand/logo'
 import { PasswordInput } from '@/components/shared/password-input'
@@ -16,8 +16,13 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { authService, type AuthResult } from '@/lib/auth/auth-service'
-import { rememberPreferredTripSplitId } from '@/lib/data/user-profile-repository'
-import { validateTripSplitId } from '@/lib/trips/user-id'
+import {
+  checkTripSplitIdAvailability,
+  markRecentSignup,
+  rememberPreferredTripSplitId,
+  type TripSplitIdAvailabilityResult,
+} from '@/lib/data/user-profile-repository'
+import { normalizeTripSplitHandle, validateTripSplitId } from '@/lib/trips/user-id'
 import {
   PASSWORD_MIN_LENGTH,
   validateEmail,
@@ -88,12 +93,60 @@ function AuthForm({
   const [errors, setErrors] = useState<FieldErrors<FieldName>>({})
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<AuthResult | null>(null)
+  const [checkingId, setCheckingId] = useState(false)
+  const [availability, setAvailability] = useState<TripSplitIdAvailabilityResult | null>(null)
   const copy = COPY[mode]
+
+  const trimmedTripSplitId = values.tripSplitId.trim()
+  const normalizedTripSplitId = normalizeTripSplitHandle(trimmedTripSplitId)
+
+  // Live debounced pre-signup availability check against zero-PII handleClaims/{handle}.
+  useEffect(() => {
+    if (mode !== 'signup' || !trimmedTripSplitId) {
+      setCheckingId(false)
+      setAvailability(null)
+      return
+    }
+
+    const validationError = validateTripSplitId(trimmedTripSplitId)
+    if (validationError) {
+      setCheckingId(false)
+      setAvailability({
+        available: false,
+        status: 'invalid',
+        handle: normalizedTripSplitId,
+        tripSplitId: normalizedTripSplitId ? `@${normalizedTripSplitId}` : '',
+        message: validationError,
+      })
+      return
+    }
+
+    let cancelled = false
+    setCheckingId(true)
+    const timer = window.setTimeout(() => {
+      void checkTripSplitIdAvailability(trimmedTripSplitId).then((check) => {
+        if (cancelled) return
+        setCheckingId(false)
+        setAvailability(check)
+        if (check.status === 'taken') {
+          setErrors((prev) => ({ ...prev, tripSplitId: check.message }))
+        } else {
+          setErrors((prev) => (prev.tripSplitId ? { ...prev, tripSplitId: undefined } : prev))
+        }
+      })
+    }, 350)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [mode, trimmedTripSplitId, normalizedTripSplitId])
 
   const update = (field: FieldName) => (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value
     setValues((prev) => ({ ...prev, [field]: value }))
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }))
+    if (field === 'tripSplitId') setAvailability(null)
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -104,7 +157,7 @@ function AuthForm({
       mode === 'signup'
         ? {
             ...validateSignUp(values),
-            tripSplitId: values.tripSplitId.trim() ? validateTripSplitId(values.tripSplitId) : undefined,
+            tripSplitId: trimmedTripSplitId ? validateTripSplitId(trimmedTripSplitId) : undefined,
           }
         : mode === 'login'
           ? validateSignIn(values)
@@ -119,9 +172,30 @@ function AuthForm({
 
     setSubmitting(true)
     try {
+      if (mode === 'signup' && trimmedTripSplitId) {
+        // Re-verify availability if not already confirmed for the exact normalized handle.
+        const currentCheck =
+          availability && availability.handle === normalizedTripSplitId
+            ? availability
+            : await checkTripSplitIdAvailability(trimmedTripSplitId)
+        setAvailability(currentCheck)
+
+        if (currentCheck.status === 'taken' || currentCheck.status === 'invalid') {
+          setErrors((prev) => ({
+            ...prev,
+            tripSplitId:
+              currentCheck.message ?? 'That TripSplit ID is not available. Choose another or leave blank.',
+          }))
+          document.getElementById(`${id}-tripSplitId`)?.focus()
+          return
+        }
+
+        rememberPreferredTripSplitId(trimmedTripSplitId)
+      }
+
       const email = values.email.trim()
-      if (mode === 'signup' && values.tripSplitId.trim()) {
-        rememberPreferredTripSplitId(values.tripSplitId)
+      if (mode === 'signup') {
+        markRecentSignup(trimmedTripSplitId || undefined)
       }
       const response =
         mode === 'signup'
@@ -156,6 +230,12 @@ function AuthForm({
     errors[field] ? (
       <FieldError id={`${id}-${field}-error`}>{errors[field]}</FieldError>
     ) : null
+
+  const idTaken =
+    mode === 'signup' &&
+    Boolean(trimmedTripSplitId) &&
+    availability?.handle === normalizedTripSplitId &&
+    availability.status === 'taken'
 
   return (
     <div className="flex flex-col gap-6 p-6 sm:p-8">
@@ -212,7 +292,7 @@ function AuthForm({
                 {errorFor('fullName')}
               </Field>
 
-              <Field data-invalid={!!errors.tripSplitId}>
+              <Field data-invalid={!!errors.tripSplitId || idTaken}>
                 <FieldLabel htmlFor={`${id}-tripSplitId`}>TripSplit ID (optional)</FieldLabel>
                 <div className="relative">
                   <span
@@ -227,14 +307,52 @@ function AuthForm({
                     autoCapitalize="none"
                     spellCheck={false}
                     placeholder="riya_7m2q"
-                    className="h-12 rounded-xl bg-background pr-4 pl-8 font-mono text-base md:text-[0.9375rem]"
+                    className="h-12 rounded-xl bg-background pr-10 pl-8 font-mono text-base md:text-[0.9375rem]"
                   />
+                  {trimmedTripSplitId && (
+                    <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2">
+                      {checkingId ? (
+                        <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />
+                      ) : availability?.handle === normalizedTripSplitId && availability.status === 'available' ? (
+                        <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                      ) : availability?.handle === normalizedTripSplitId &&
+                        (availability.status === 'taken' || availability.status === 'invalid') ? (
+                        <XCircle className="size-4 text-destructive" aria-hidden="true" />
+                      ) : null}
+                    </span>
+                  )}
                 </div>
-                {!errors.tripSplitId && (
+
+                {checkingId && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Checking availability for @{normalizedTripSplitId}…
+                  </p>
+                )}
+
+                {!checkingId &&
+                  !errors.tripSplitId &&
+                  availability?.handle === normalizedTripSplitId &&
+                  availability.status === 'available' && (
+                    <p role="status" className="text-xs font-medium text-primary">
+                      {availability.tripSplitId} is available.
+                    </p>
+                  )}
+
+                {!checkingId &&
+                  !errors.tripSplitId &&
+                  availability?.handle === normalizedTripSplitId &&
+                  availability.status === 'unverified' && (
+                    <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+                      {availability.message}
+                    </p>
+                  )}
+
+                {!checkingId && !errors.tripSplitId && !availability && (
                   <FieldDescription>
                     Friends can find and invite you with this ID instead of your email. Leave blank to auto-generate.
                   </FieldDescription>
                 )}
+
                 {errorFor('tripSplitId')}
               </Field>
             </>
@@ -304,7 +422,7 @@ function AuthForm({
           </p>
         )}
 
-        <Button type="submit" size="touch" disabled={submitting} className="w-full">
+        <Button type="submit" size="touch" disabled={submitting || checkingId || idTaken} className="w-full">
           {submitting && <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" />}
           {submitting ? copy.pending : copy.submit}
         </Button>

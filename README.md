@@ -72,10 +72,20 @@ tests/                      # Vitest automated unit & property-based test suites
 | Collection | Visibility | Purpose & Privacy Rules |
 | --- | --- | --- |
 | `users/{uid}` | Owner only (`request.auth.uid == uid`) | Private account document containing `email`, `displayName`, `photoURL`, immutable `handle`, and `tripSplitId`. Never readable by other users. |
-| `publicProfiles/{handle}` | Signed-in exact `get` only (`list: false`) | Public lookup index keyed by lowercase `handle`. Contains **only** `uid`, `handle`, `tripSplitId`, `displayName`, `photoURL`, and timestamps — email fields are forbidden by `firestore.rules`. |
+| `publicProfiles/{handle}` | Signed-in exact `get` only (`list: false`) | Public friend-discovery index keyed by lowercase `handle`. Contains **only** `uid`, `handle`, `tripSplitId`, `displayName`, `photoURL`, and timestamps — email fields and reserved handles are forbidden by `firestore.rules`. |
+| `handleClaims/{handle}` | Exact `get` only (`list: false`) | Zero-PII handle reservation index (`{ claimed: true, createdAt }`) enabling pre-signup availability checks without exposing user profile fields or allowing enumeration. |
 | `tripInvitations/{tripId}_{recipientUid}` | Recipient & Trip Admin only | Deterministic invitation records (`pending`, `accepted`, `declined`, `cancelled`). Prevents duplicate pending invites and stores no email addresses. |
-| `trips/{tripId}/members/{uid}` | Trip participants (`joined`/`left`) | New member documents store `name` and `tripSplitId` instead of `email`. Legacy member documents that still contain an `email` field remain readable without UI exposure. |
+| `trips/{tripId}` & `trips/{tripId}/members/{uid}` | Trip participants (`joined`/`left`) | New trips and memberships store `name` and `tripSplitId` only — `firestore.rules` blocks writing `email`, `createdByEmail`, or `plannedInviteEmails` to newly created documents. Legacy documents remain readable and updatable without breaking existing trips. |
 | `inviteCodes/{CODE}` | Signed-in exact `get` only (`list: false`) | Active 6-character codes used by WhatsApp and link-based trip invitations. |
+
+### Safe Legacy Email Cleanup (Optional Manual Migration)
+
+Existing trips and member records created prior to the privacy-first update may still contain legacy `createdByEmail`, `plannedInviteEmails`, or `members/{uid}.email` fields. The UI never renders those fields, and `firestore.rules` preserves read/update compatibility for older trips without running any automatic destructive migration.
+
+If an operator later wants to scrub legacy email fields from older Firestore documents after taking a backup:
+1. Export a Firestore backup (`gcloud firestore export ...`).
+2. Run a one-off Firebase Admin SDK script targeting `trips` and `trips/{tripId}/members` using `FieldValue.delete()` on `createdByEmail`, `plannedInviteEmails`, and `email` (never touching `users/{uid}`).
+3. Backfill `handleClaims/{handle}` from existing `publicProfiles/{handle}` documents if any accounts predate `handleClaims` (accounts also self-backfill automatically on their next login).
 
 ### Firestore Indexes
 
@@ -86,9 +96,9 @@ The live queries on `tripInvitations` use equality filters only (`recipientUid =
 ## Local Installation & Setup
 
 ### Prerequisites
-- **Node.js** 20+
-- **pnpm** 9+ (or `npm`)
-- **Java 17+** (required only for running the local Firebase Firestore Emulator)
+- **Node.js** 20.19+ or 22 LTS (CI uses Node 22)
+- **pnpm** 12.9.1 (declared in `package.json` `packageManager`, enabled via `corepack enable`)
+- **Java 21** (or Java 17+, required only for running the local Firebase Firestore Emulator)
 - **Firebase CLI** (`npm install -g firebase-tools`) for emulator testing and deploying rules
 
 ### 1. Install dependencies

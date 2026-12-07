@@ -14,6 +14,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/publicProfiles/$(handle);
     }
 
+    function handleClaimPath(handle) {
+      return /databases/$(database)/documents/handleClaims/$(handle);
+    }
+
     function tripPath(tripId) {
       return /databases/$(database)/documents/trips/$(tripId);
     }
@@ -59,7 +63,25 @@ service cloud.firestore {
     }
 
     function validHandle(handle) {
-      return handle is string && handle.matches('^[a-z][a-z0-9_]{2,23}$');
+      return handle is string
+        && handle.matches('^[a-z][a-z0-9_]{2,23}$')
+        && !handle.matches('.*__.*')
+        && !handle.matches('.*_$')
+        && !(handle in [
+          'admin',
+          'administrator',
+          'support',
+          'help',
+          'system',
+          'root',
+          'moderator',
+          'tripsplit',
+          'official',
+          'security',
+          'staff',
+          'null',
+          'undefined'
+        ]);
     }
 
     function validUserProfile(userId) {
@@ -168,7 +190,7 @@ service cloud.firestore {
     }
 
     // Public discoverable identity index keyed by unique lowercase TripSplit handle.
-    // Supports exact-ID lookup only (no list/enumeration) and strictly forbids email fields.
+    // Supports exact-ID lookup for signed-in users only (no list/enumeration) and strictly forbids email fields.
     match /publicProfiles/{handle} {
       allow get: if signedIn();
       allow list: if false;
@@ -220,6 +242,27 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
 
       allow delete: if false;
+    }
+
+    // Zero-PII handle reservation index enabling exact pre-signup availability checks
+    // without exposing any user profile fields or allowing enumeration.
+    match /handleClaims/{handle} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validHandle(handle)
+        && !exists(handleClaimPath(handle))
+        && request.resource.data.keys().hasOnly([
+          'claimed',
+          'createdAt'
+        ])
+        && request.resource.data.claimed == true
+        && request.resource.data.createdAt is timestamp
+        && getAfter(userPath(request.auth.uid)).data.handle == handle
+        && getAfter(publicProfilePath(handle)).data.uid == request.auth.uid;
+
+      allow update, delete: if false;
     }
 
     // In-app trip invitations keyed deterministically as `{tripId}_{recipientUid}`.
@@ -310,6 +353,8 @@ service cloud.firestore {
         && resource.data.memberIds is list
         && request.auth.uid in resource.data.memberIds;
 
+      // New trip documents strictly forbid shared email fields (createdByEmail, plannedInviteEmails).
+      // Legacy trips containing those fields remain readable and updatable without destructive migration.
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
           'name',
@@ -321,12 +366,10 @@ service cloud.firestore {
           'description',
           'cover',
           'route',
-          'plannedInviteEmails',
           'inviteCode',
           'memberIds',
           'createdBy',
           'createdByName',
-          'createdByEmail',
           'status',
           'itineraryStatus',
           'memberCount',
@@ -341,7 +384,6 @@ service cloud.firestore {
         && request.resource.data.endDate is string
         && request.resource.data.baseCurrency is string
         && request.resource.data.route is list
-        && request.resource.data.plannedInviteEmails is list
         && request.resource.data.inviteCode is string
         && request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$')
         && request.resource.data.memberIds is list
@@ -450,6 +492,8 @@ service cloud.firestore {
         allow get: if signedIn() && (memberId == request.auth.uid || isTripParticipant(tripId));
         allow list: if isTripParticipant(tripId);
 
+        // New membership documents strictly forbid storing email addresses.
+        // Legacy membership documents remain readable and updatable on leave.
         allow create: if signedIn()
           && memberId == request.auth.uid
           && (
@@ -458,7 +502,6 @@ service cloud.firestore {
               request.resource.data.keys().hasOnly([
                 'userId',
                 'name',
-                'email',
                 'tripSplitId',
                 'role',
                 'status',
@@ -466,7 +509,6 @@ service cloud.firestore {
               ])
               && request.resource.data.userId == request.auth.uid
               && request.resource.data.name is string
-              && (!('email' in request.resource.data) || request.resource.data.email is string)
               && (!('tripSplitId' in request.resource.data) || request.resource.data.tripSplitId is string)
               && request.resource.data.role == 'admin'
               && request.resource.data.status == 'joined'
@@ -475,11 +517,10 @@ service cloud.firestore {
             )
             ||
             (
-              // Member joining via active 6-character invite code (email optional for legacy compatibility).
+              // Member joining via active 6-character invite code (strictly no email stored).
               request.resource.data.keys().hasOnly([
                 'userId',
                 'name',
-                'email',
                 'tripSplitId',
                 'role',
                 'status',
@@ -488,7 +529,6 @@ service cloud.firestore {
               ])
               && request.resource.data.userId == request.auth.uid
               && request.resource.data.name is string
-              && (!('email' in request.resource.data) || request.resource.data.email is string)
               && (!('tripSplitId' in request.resource.data) || request.resource.data.tripSplitId is string)
               && request.resource.data.role == 'member'
               && request.resource.data.status == 'joined'

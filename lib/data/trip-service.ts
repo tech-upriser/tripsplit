@@ -316,7 +316,6 @@ const tripServiceImplementation: TripService = {
         description: input.description ?? '',
         cover: input.cover ?? null,
         route,
-        plannedInviteEmails: [],
         inviteCode,
         memberIds: [signedInUser.uid],
         createdBy: signedInUser.uid,
