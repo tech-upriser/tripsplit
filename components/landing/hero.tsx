@@ -1,13 +1,11 @@
 import { ArrowRight, Check } from 'lucide-react'
 import Image from 'next/image'
-import Link from 'next/link'
 
 import { AuthCtaButton } from '@/components/auth/auth-cta-button'
 import { MemberAvatarStack } from '@/components/shared/member-avatar'
 import { buttonVariants } from '@/components/ui/button'
 import { DEMO_TRIP } from '@/lib/demo/rajasthan-trip'
 import { formatMoney } from '@/lib/format'
-import { siteConfig } from '@/lib/site-config'
 import { cn } from '@/lib/utils'
 
 export function Hero() {
