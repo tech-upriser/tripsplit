@@ -50,11 +50,13 @@ export function ExpensesTab({
   expenses,
   members,
   currency,
+  readOnly = false,
   onSaveExpenses,
 }: {
   expenses: TripExpense[]
   members: TripWorkspaceMember[]
   currency: string
+  readOnly?: boolean
   onSaveExpenses: (expenses: TripExpense[]) => void
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
@@ -139,6 +141,10 @@ export function ExpensesTab({
       setError('Choose who paid for this expense.')
       return
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setError('Choose the date of this expense.')
+      return
+    }
     if (selectedMemberIds.length === 0) {
       setError('Select at least one person to split this expense with.')
       return
@@ -193,9 +199,13 @@ export function ExpensesTab({
             <h2 className="mt-1 font-serif text-2xl font-semibold text-primary sm:text-3xl">Expenses</h2>
             <p className="mt-1 text-sm text-muted-foreground">Keep a clear record of what the group spends.</p>
           </div>
-          <Button onClick={openNewExpense}>
-            <Plus data-icon="inline-start" aria-hidden="true" /> Add expense
-          </Button>
+          {readOnly ? (
+            <span data-testid="expenses-locked-badge" className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">Trip closed · expenses locked</span>
+          ) : (
+            <Button data-testid="add-expense-button" onClick={openNewExpense}>
+              <Plus data-icon="inline-start" aria-hidden="true" /> Add expense
+            </Button>
+          )}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-secondary/50 p-4">
@@ -235,14 +245,14 @@ export function ExpensesTab({
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <p className="font-semibold tabular-nums text-foreground">{formatMinorAmount(expense.amountMinor, expense.currency)}</p>
-                    <div className="flex gap-1">
+                    {!readOnly && <div className="flex gap-1">
                       <Button type="button" size="icon-sm" variant="ghost" onClick={() => openEditExpense(expense)} aria-label={`Edit ${expense.title}`}>
                         <Pencil aria-hidden="true" />
                       </Button>
                       <Button type="button" size="icon-sm" variant="ghost" onClick={() => deleteExpense(expense.id)} aria-label={`Delete ${expense.title}`}>
                         <Trash2 aria-hidden="true" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                 </li>
               )
@@ -257,7 +267,7 @@ export function ExpensesTab({
             <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted-foreground">
               Add the first shared cost when you book a stay, travel between stops or enjoy a meal together.
             </p>
-            <Button className="mt-4" onClick={openNewExpense}>Add your first expense</Button>
+            {!readOnly && <Button className="mt-4" data-testid="add-first-expense-button" onClick={openNewExpense}>Add your first expense</Button>}
           </div>
         )}
       </section>
@@ -275,7 +285,7 @@ export function ExpensesTab({
         <div className="rounded-[1.5rem] border border-dashed border-primary/25 bg-secondary/35 p-5">
           <p className="font-serif text-xl font-semibold text-primary">Demo mode</p>
           <p className="mt-2 text-sm leading-relaxed text-secondary-foreground">
-            Expenses are saved only in this browser. This phase records spending and calculates shares; payment settlement and live group sync come later.
+            Expenses are saved only in this browser. Balances and the settlement plan update as you add them; live group sync comes later.
           </p>
         </div>
       </aside>
