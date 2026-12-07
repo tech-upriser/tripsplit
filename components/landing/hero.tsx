@@ -33,20 +33,10 @@ export function Hero() {
             together in one place.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
-            {siteConfig.demoPreviewMode ? (
-              <Link
-                href="/home?preview=trips"
-                className={cn(buttonVariants({ size: 'touch' }), 'h-12 px-6 text-base')}
-              >
-                Get Started — It&apos;s Free
-                <ArrowRight data-icon="inline-end" aria-hidden="true" />
-              </Link>
-            ) : (
-              <AuthCtaButton mode="signup" size="touch" className="h-12 px-6 text-base">
-                Get Started — It&apos;s Free
-                <ArrowRight data-icon="inline-end" aria-hidden="true" />
-              </AuthCtaButton>
-            )}
+            <AuthCtaButton mode="signup" size="touch" className="h-12 px-6 text-base">
+              Get Started — It&apos;s Free
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </AuthCtaButton>
             <a
               href="#join"
               className={cn(
