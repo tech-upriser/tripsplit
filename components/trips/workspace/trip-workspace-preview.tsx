@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
-  Car,
   Clock3,
   Coins,
   Compass,
@@ -18,7 +17,7 @@ import { useEffect, useState } from 'react'
 
 import { Logo } from '@/components/brand/logo'
 import { MemberAvatar } from '@/components/shared/member-avatar'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { getStoredDemoTrip, type StoredDemoTrip } from '@/lib/demo/trip-storage'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
 
