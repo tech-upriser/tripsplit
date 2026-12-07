@@ -20,7 +20,6 @@ import {
   parseAmountToMinor,
   parseAmountToMinorAllowZero,
   splitAmountEqually,
-  sumExpenseSplits,
 } from '@/lib/trips/expenses'
 import type { TripExpense } from '@/lib/types/expense'
 import type { ExpenseCategory, SplitType, TripWorkspaceMember } from '@/lib/types/trip'

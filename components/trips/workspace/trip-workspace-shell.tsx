@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 
 import { Logo } from '@/components/brand/logo'
 import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
+import { TripDetailsDialog } from '@/components/trips/workspace/trip-details-dialog'
 import { ItineraryTab } from '@/components/trips/workspace/itinerary-tab'
 import { OverviewTab } from '@/components/trips/workspace/overview-tab'
 import { PeopleTab } from '@/components/trips/workspace/people-tab'
@@ -287,7 +288,10 @@ export function TripWorkspaceShell({
             <ArrowLeft className="size-4" aria-hidden="true" />
             Back to your journeys
           </Link>
-          <span className="text-xs text-muted-foreground">Created {formatDate(record.createdAt.slice(0, 10))}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-muted-foreground">Created {formatDate(record.createdAt.slice(0, 10))}</span>
+            <TripDetailsDialog trip={record.trip} onSave={saveTrip} currencyLocked={record.expenses.length > 0} />
+          </div>
         </div>
 
         <WorkspaceHero record={record} />
