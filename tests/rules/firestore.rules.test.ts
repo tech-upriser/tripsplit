@@ -310,6 +310,38 @@ describe('TripSplit Firestore security rules', () => {
       }
     })
 
+    it('allows the exact dashboard query for trips containing the signed-in member UID', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const memberTrips = await assertSucceeds(
+        getDocs(query(
+          collection(memberDb, 'trips'),
+          where('memberIds', 'array-contains', MEMBER_UID),
+        )),
+      )
+      if (memberTrips.docs.length !== 1 || memberTrips.docs[0]?.id !== TRIP_ID) {
+        throw new Error('The joined-trip query did not return the expected member trip.')
+      }
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const ownerTrips = await assertSucceeds(
+        getDocs(query(collection(adminDb, 'trips'), where('createdBy', '==', ADMIN_UID))),
+      )
+      if (!ownerTrips.docs.some((trip) => trip.id === TRIP_ID)) {
+        throw new Error('The owner-created trips query did not return the expected trip.')
+      }
+
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      const outsiderTrips = await assertSucceeds(
+        getDocs(query(
+          collection(outsiderDb, 'trips'),
+          where('memberIds', 'array-contains', OUTSIDER_UID),
+        )),
+      )
+      if (outsiderTrips.docs.length !== 0) {
+        throw new Error('The outsider query unexpectedly returned a private trip.')
+      }
+    })
+
     it('prevents non-members from reading another group private trip even when an active invite exists', async () => {
       const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
       await assertFails(getDoc(doc(db, 'trips', TRIP_ID)))
