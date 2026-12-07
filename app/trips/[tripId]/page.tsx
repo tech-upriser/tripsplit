@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { LiveTripWorkspace } from '@/components/trips/workspace/live-trip-workspace'
 import { TripWorkspaceShell } from '@/components/trips/workspace/trip-workspace-shell'
 
 export const metadata: Metadata = {
@@ -15,5 +16,10 @@ export default async function TripWorkspacePage({
   searchParams: Promise<{ tab?: string }>
 }) {
   const [{ tripId }, { tab }] = await Promise.all([params, searchParams])
+
+  if (!tripId.startsWith('demo-')) {
+    return <LiveTripWorkspace tripId={tripId} />
+  }
+
   return <TripWorkspaceShell tripId={tripId} initialTab={tab} />
 }

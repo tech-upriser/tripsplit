@@ -1,0 +1,270 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import Image from 'next/image'
+import Link from 'next/link'
+import { ArrowLeft, CalendarDays, Coins, LoaderCircle, MapPin, Users } from 'lucide-react'
+import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
+
+import { Logo } from '@/components/brand/logo'
+import { MemberAvatar } from '@/components/shared/member-avatar'
+import { getFirestoreDb } from '@/lib/firebase/client'
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
+import { TRAVEL_MODES } from '@/lib/travel-modes'
+
+interface LiveTripStop {
+  id: string
+  name: string
+  order: number
+  arrivalAt?: string
+  departureAt?: string
+  stayDuration?: string
+  notes?: string
+  modeToNext?: keyof typeof TRAVEL_MODES
+}
+
+interface LiveTripRecord {
+  name: string
+  origin: string
+  destination: string
+  startDate: string
+  endDate: string
+  baseCurrency: string
+  description: string
+  cover?: { src: string; alt: string }
+  createdByName: string
+  status: 'active' | 'closed'
+}
+
+function dateLabel(value: string) {
+  if (!value) return 'Date not set'
+  const date = new Date(`${value}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+}
+
+export function LiveTripWorkspace({ tripId }: { tripId: string }) {
+  const { authUser, authLoading } = useAuthDialog()
+  const [trip, setTrip] = useState<LiveTripRecord | null>(null)
+  const [stops, setStops] = useState<LiveTripStop[]>([])
+  const [member, setMember] = useState<{ name: string; role: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (authLoading) return
+    if (!authUser) {
+      setLoading(false)
+      setError('Sign in to view this trip.')
+      return
+    }
+
+    const db = getFirestoreDb()
+    if (!db) {
+      setLoading(false)
+      setError('Firebase is not configured in this browser.')
+      return
+    }
+
+    const stopQuery = query(collection(db, 'trips', tripId, 'stops'), orderBy('order'))
+    const unsubscribeTrip = onSnapshot(
+      doc(db, 'trips', tripId),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          setTrip(null)
+          setError('This trip could not be found, or you do not have access to it.')
+          setLoading(false)
+          return
+        }
+        const data = snapshot.data()
+        setTrip({
+          name: typeof data.name === 'string' ? data.name : 'Untitled trip',
+          origin: typeof data.origin === 'string' ? data.origin : '',
+          destination: typeof data.destination === 'string' ? data.destination : '',
+          startDate: typeof data.startDate === 'string' ? data.startDate : '',
+          endDate: typeof data.endDate === 'string' ? data.endDate : '',
+          baseCurrency: typeof data.baseCurrency === 'string' ? data.baseCurrency : 'INR',
+          description: typeof data.description === 'string' ? data.description : '',
+          cover:
+            data.cover && typeof data.cover.src === 'string' && typeof data.cover.alt === 'string'
+              ? data.cover
+              : undefined,
+          createdByName: typeof data.createdByName === 'string' ? data.createdByName : 'Trip organiser',
+          status: data.status === 'closed' ? 'closed' : 'active',
+        })
+        setError('')
+        setLoading(false)
+      },
+      (snapshotError) => {
+        console.error('Could not load TripSplit trip.', snapshotError)
+        setError(
+          snapshotError.code === 'permission-denied'
+            ? 'You are not a member of this trip, or Firestore rules need to be deployed.'
+            : 'This trip could not be loaded. Check your connection and try again.',
+        )
+        setLoading(false)
+      },
+    )
+    const unsubscribeStops = onSnapshot(
+      stopQuery,
+      (snapshot) => {
+        setStops(
+          snapshot.docs.map((stopDoc) => {
+            const data = stopDoc.data()
+            return {
+              id: stopDoc.id,
+              name: typeof data.name === 'string' ? data.name : 'Unnamed stop',
+              order: typeof data.order === 'number' ? data.order : 0,
+              arrivalAt: typeof data.arrivalAt === 'string' ? data.arrivalAt : undefined,
+              departureAt: typeof data.departureAt === 'string' ? data.departureAt : undefined,
+              stayDuration: typeof data.stayDuration === 'string' ? data.stayDuration : undefined,
+              notes: typeof data.notes === 'string' ? data.notes : undefined,
+              modeToNext:
+                typeof data.modeToNext === 'string' && data.modeToNext in TRAVEL_MODES
+                  ? (data.modeToNext as keyof typeof TRAVEL_MODES)
+                  : undefined,
+            }
+          }),
+        )
+      },
+      (snapshotError) => {
+        console.error('Could not load TripSplit route stops.', snapshotError)
+        setError('Your trip was found, but its route could not be loaded.')
+      },
+    )
+    const unsubscribeMember = onSnapshot(
+      doc(db, 'trips', tripId, 'members', authUser.uid),
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data()
+          setMember({
+            name: typeof data.name === 'string' ? data.name : authUser.displayName || 'Traveller',
+            role: typeof data.role === 'string' ? data.role : 'member',
+          })
+        }
+      },
+    )
+
+    return () => {
+      unsubscribeTrip()
+      unsubscribeStops()
+      unsubscribeMember()
+    }
+  }, [tripId, authUser, authLoading])
+
+  if (loading || authLoading) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-background px-5">
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          Opening your trip journal…
+        </div>
+      </main>
+    )
+  }
+
+  if (!trip) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-5 text-center">
+        <p role="alert" className="text-sm text-destructive">{error || 'This trip is not available.'}</p>
+        <Link href="/trips" className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-primary">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
+        </Link>
+      </main>
+    )
+  }
+
+  const cover = trip.cover ?? { src: '/images/udaipur-lake.png', alt: `${trip.destination} travel cover` }
+
+  return (
+    <div className="min-h-dvh bg-background pb-12">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 md:px-8">
+          <Link href="/home" aria-label="TripSplit home"><Logo /></Link>
+          <span className="rounded-full border border-primary/20 bg-secondary px-3 py-1 text-xs font-medium text-primary">Saved to Firestore</span>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-5 pt-6 md:px-8 md:pt-9">
+        <Link href="/trips" className="inline-flex w-fit items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
+        </Link>
+
+        <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
+          <div className="relative h-64 sm:h-[22rem]">
+            <Image src={cover.src} alt={cover.alt} fill sizes="(min-width: 1024px) 960px, 100vw" className="object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-forest/95 via-forest/35 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 p-6 sm:p-8">
+              <p className="mb-2 w-fit rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                {trip.status === 'closed' ? 'Completed journal' : 'Your trip journal'}
+              </p>
+              <h1 className="font-serif text-4xl font-semibold text-white sm:text-5xl">{trip.name}</h1>
+              <p className="mt-2 flex items-center gap-2 text-sm text-white/90">
+                <MapPin className="size-4" aria-hidden="true" /> {trip.origin} <span>→</span> {trip.destination}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 p-5 sm:grid-cols-3 sm:p-6">
+            <div className="flex items-center gap-3">
+              <CalendarDays className="size-5 text-primary" aria-hidden="true" />
+              <div><p className="text-xs text-muted-foreground">Travel dates</p><p className="text-sm font-medium">{dateLabel(trip.startDate)} – {dateLabel(trip.endDate)}</p></div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Coins className="size-5 text-primary" aria-hidden="true" />
+              <div><p className="text-xs text-muted-foreground">Base currency</p><p className="text-sm font-medium">{trip.baseCurrency}</p></div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Users className="size-5 text-primary" aria-hidden="true" />
+              <div><p className="text-xs text-muted-foreground">Your role</p><p className="text-sm font-medium">{member?.role === 'admin' ? 'Trip Admin' : 'Member'}</p></div>
+            </div>
+          </div>
+        </section>
+
+        {trip.description && (
+          <p className="rounded-2xl border border-border bg-card p-5 text-sm leading-relaxed text-muted-foreground">{trip.description}</p>
+        )}
+
+        <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
+          <p className="eyebrow text-coral-ink">Your route</p>
+          <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">The journey, stop by stop</h2>
+          <ol className="mt-6 space-y-0">
+            {stops.map((stop, index) => {
+              const mode = stop.modeToNext ? TRAVEL_MODES[stop.modeToNext] : undefined
+              const ModeIcon = mode?.icon
+              return (
+                <li key={stop.id} className="relative flex gap-4 pb-6 last:pb-0">
+                  <div className="flex w-8 shrink-0 flex-col items-center">
+                    <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-primary">{index + 1}</span>
+                    {index < stops.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
+                  </div>
+                  <div className="min-w-0 flex-1 pb-2">
+                    <p className="font-serif text-xl font-semibold text-primary">{stop.name}</p>
+                    {(stop.arrivalAt || stop.departureAt || stop.stayDuration) && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {[stop.arrivalAt ? `Arrives ${stop.arrivalAt.replace('T', ' ')}` : '', stop.departureAt ? `Departs ${stop.departureAt.replace('T', ' ')}` : '', stop.stayDuration ? `Stay: ${stop.stayDuration}` : ''].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                    {stop.notes && <p className="mt-1 text-sm text-muted-foreground">{stop.notes}</p>}
+                    {mode && ModeIcon && index < stops.length - 1 && (
+                      <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-secondary/60 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
+                        <ModeIcon className="size-3.5" aria-hidden="true" /> {mode.label} to next stop
+                      </p>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+
+        <section className="rounded-[1.75rem] border border-dashed border-primary/25 bg-secondary/35 p-5 sm:p-6">
+          <p className="font-serif text-xl font-semibold text-primary">Your trip is safely saved.</p>
+          <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
+            This milestone saves your trip, creator membership and route to Firestore. Invitations, collaborative edits and expense tracking will connect in the next milestones.
+          </p>
+        </section>
+      </main>
+    </div>
+  )
+}

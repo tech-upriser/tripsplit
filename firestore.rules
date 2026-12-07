@@ -2,8 +2,40 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedInAs(userId) {
-      return request.auth != null && request.auth.uid == userId;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userProfilePath(userId) {
+      return /databases/$(database)/documents/users/$(userId);
+    }
+
+    function tripPath(tripId) {
+      return /databases/$(database)/documents/trips/$(tripId);
+    }
+
+    function memberPath(tripId, userId) {
+      return /databases/$(database)/documents/trips/$(tripId)/members/$(userId);
+    }
+
+    function isTripMember(tripId) {
+      return signedIn()
+        && exists(memberPath(tripId, request.auth.uid))
+        && get(memberPath(tripId, request.auth.uid)).data.status == 'joined';
+    }
+
+    function isTripAdmin(tripId) {
+      return isTripMember(tripId)
+        && get(memberPath(tripId, request.auth.uid)).data.role == 'admin';
+    }
+
+    function isTripAdminAfterCreate(tripId) {
+      let member = getAfter(memberPath(tripId, request.auth.uid));
+      return signedIn()
+        && member.data.userId == request.auth.uid
+        && member.data.role == 'admin'
+        && member.data.status == 'joined'
+        && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid;
     }
 
     function validUserProfile(userId) {
@@ -20,9 +52,10 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if signedInAs(userId);
+      allow read: if signedIn() && request.auth.uid == userId;
 
-      allow create: if signedInAs(userId)
+      allow create: if signedIn()
+        && request.auth.uid == userId
         && request.resource.data.keys().hasOnly([
           'uid',
           'displayName',
@@ -34,7 +67,8 @@ service cloud.firestore {
         ])
         && validUserProfile(userId);
 
-      allow update: if signedInAs(userId)
+      allow update: if signedIn()
+        && request.auth.uid == userId
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
         && validUserProfile(userId);
@@ -42,8 +76,105 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // All other collections remain closed until their membership and role
-    // checks are introduced in the corresponding feature milestone.
+    match /trips/{tripId} {
+      allow get, list: if signedIn()
+        && (
+          resource.data.createdBy == request.auth.uid
+          || isTripMember(tripId)
+        );
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'name',
+          'origin',
+          'destination',
+          'startDate',
+          'endDate',
+          'baseCurrency',
+          'description',
+          'cover',
+          'route',
+          'plannedInviteEmails',
+          'createdBy',
+          'createdByName',
+          'createdByEmail',
+          'status',
+          'itineraryStatus',
+          'memberCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.origin is string
+        && request.resource.data.destination is string
+        && request.resource.data.startDate is string
+        && request.resource.data.endDate is string
+        && request.resource.data.baseCurrency is string
+        && request.resource.data.route is list
+        && request.resource.data.plannedInviteEmails is list
+        && request.resource.data.status == 'active'
+        && request.resource.data.itineraryStatus == 'draft'
+        && request.resource.data.memberCount == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
+        && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'admin'
+        && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined';
+
+      allow update, delete: if false;
+
+      match /members/{memberId} {
+        allow get, list: if signedIn()
+          && (
+            memberId == request.auth.uid
+            || isTripAdmin(tripId)
+          );
+
+        allow create: if signedIn()
+          && memberId == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'name',
+            'email',
+            'role',
+            'status',
+            'joinedAt'
+          ])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.role == 'admin'
+          && request.resource.data.status == 'joined'
+          && request.resource.data.joinedAt is timestamp
+          && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid;
+
+        allow update, delete: if false;
+      }
+
+      match /stops/{stopId} {
+        allow get, list: if isTripMember(tripId);
+
+        allow create: if isTripAdminAfterCreate(tripId)
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'order',
+            'arrivalAt',
+            'departureAt',
+            'stayDuration',
+            'notes',
+            'modeToNext'
+          ])
+          && request.resource.data.id == stopId
+          && request.resource.data.name is string
+          && request.resource.data.order is number;
+
+        allow update, delete: if false;
+      }
+
+      // Expenses, settlements and invitations stay closed until their
+      // membership-aware authorization is implemented in later milestones.
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

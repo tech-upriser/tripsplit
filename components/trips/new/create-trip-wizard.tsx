@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { Logo } from '@/components/brand/logo'
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { StepBasics } from '@/components/trips/new/step-basics'
 import { StepInvites } from '@/components/trips/new/step-invites'
 import { StepProgress, type WizardStage } from '@/components/trips/new/step-progress'
@@ -36,6 +37,16 @@ export function CreateTripWizard({
   isDemo: boolean
 }) {
   const router = useRouter()
+  const { authUser, authLoading } = useAuthDialog()
+  const activeCreator: DashboardUser = authUser
+    ? {
+        id: authUser.uid,
+        displayName: authUser.displayName || authUser.email?.split('@')[0] || 'TripSplit traveller',
+        firstName: (authUser.displayName || authUser.email?.split('@')[0] || 'traveller').split(/\s+/)[0],
+        email: authUser.email || '',
+      }
+    : creator
+  const hasLiveAccount = Boolean(authUser)
   const [draft, setDraft] = useState<CreateTripDraft>(() => createInitialTripDraft())
   const [stage, setStage] = useState<WizardStage>(1)
   const [maxReached, setMaxReached] = useState(1)
@@ -176,12 +187,16 @@ export function CreateTripWizard({
     setSubmitError(undefined)
     setSubmitting(true)
     try {
-      const result = await tripService.createTrip(toCreateTripInput(draft), creator)
+      const result = await tripService.createTrip(toCreateTripInput(draft), activeCreator)
       if (!result.ok) {
         setSubmitError(result.message)
         return
       }
-      router.push(`/trips/${encodeURIComponent(result.tripId)}?preview=${result.source}`)
+      if (result.source === 'live') {
+        router.push('/trips?created=1')
+      } else {
+        router.push(`/trips/${encodeURIComponent(result.tripId)}?preview=demo`)
+      }
     } catch {
       setSubmitError('Something went wrong while preparing your trip. Please try again.')
     } finally {
@@ -261,7 +276,7 @@ export function CreateTripWizard({
 
             {stage === 3 && (
               <StepInvites
-                creator={creator}
+                creator={activeCreator}
                 invites={draft.invites}
                 skipInvites={draft.skipInvites}
                 onAddInvite={handleAddInvite}
@@ -274,7 +289,7 @@ export function CreateTripWizard({
               <TripReview
                 draft={draft}
                 creator={creator}
-                isDemo={isDemo}
+                isDemo={!hasLiveAccount && isDemo}
                 submitting={submitting}
                 submitError={submitError}
                 onEditStep={(step) => goToStage(step)}
@@ -341,7 +356,7 @@ export function CreateTripWizard({
             <Button
               type="button"
               size="touch"
-              disabled={submitting}
+              disabled={submitting || authLoading}
               onClick={handleCreateTrip}
               className="h-12 flex-1"
             >
