@@ -7,7 +7,6 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  type FirestoreError,
 } from 'firebase/firestore'
 
 import { getFirebaseAuth, getFirestoreDb } from '@/lib/firebase/client'
@@ -71,7 +70,7 @@ function mapSettlement(id: string, data: Record<string, unknown>): TripSettlemen
 export function subscribeToTripExpenses(
   tripId: string,
   onNext: (expenses: TripExpense[]) => void,
-  onError: (error: FirestoreError) => void,
+  onError: (error: Error) => void,
 ) {
   const db = getFirestoreDb()
   if (!db) throw new Error('Cloud Firestore is not configured.')
