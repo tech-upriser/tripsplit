@@ -157,10 +157,20 @@ export function BalancesTab({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : summary.reconciled ? (
             <div data-testid="settlement-all-clear" className="mt-5 flex items-center gap-3 rounded-2xl bg-secondary/45 p-4 text-sm text-primary">
               <HandCoins className="size-5 shrink-0" aria-hidden="true" />
               All square. Nobody owes anybody.
+            </div>
+          ) : (
+            <div data-testid="settlement-ledger-invalid" className="mt-5 flex items-start gap-3 rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Payment plan unavailable</p>
+                <p className="mt-1 text-xs leading-relaxed">
+                  Fix the flagged expense or settlement records before treating this trip as settled.
+                </p>
+              </div>
             </div>
           )}
         </section>

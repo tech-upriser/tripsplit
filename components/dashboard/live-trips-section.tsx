@@ -43,6 +43,7 @@ export function LiveTripsSection({
       return
     }
 
+    const signedInUser = authUser
     const db = getFirestoreDb()
     if (!db) {
       setError('Firebase is not configured in this browser.')
@@ -53,8 +54,8 @@ export function LiveTripsSection({
     setLoading(true)
     setError('')
     const tripsCollection = collection(db, 'trips')
-    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', authUser.uid))
-    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', authUser.uid))
+    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', signedInUser.uid))
+    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', signedInUser.uid))
     const ownRecords = new Map<string, TripSummary>()
     const memberRecords = new Map<string, TripSummary>()
 
@@ -90,8 +91,8 @@ export function LiveTripsSection({
                 alt: `${data.destination} travel cover`,
               },
         members: [{
-          userId: authUser.uid,
-          name: authUser.displayName || authUser.email?.split('@')[0] || 'You',
+          userId: signedInUser.uid,
+          name: signedInUser.displayName || signedInUser.email?.split('@')[0] || 'You',
         }],
         memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
         itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',

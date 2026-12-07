@@ -2,7 +2,7 @@
 
 This audit documents genuine bugs and edge-case defects identified while implementing the automated test suite for TripSplit's financial calculation modules (`lib/trips/expenses.ts`, `lib/trips/balances.ts`, `lib/trips/settlements.ts`, `lib/trips/report.ts`) and reviewing their workspace consumers (`components/trips/workspace/expenses-tab.tsx`, `components/trips/workspace/balances-tab.tsx`).
 
-Per workstream restrictions, production algorithms were **not** modified; each confirmed engine bug has a corresponding failing regression test in `tests/`.
+Resolution work has now been applied to the production calculation modules and user-facing consumers. The regression tests below describe the expected fixed behaviour; run `pnpm test` locally to verify the merged implementation.
 
 ---
 
@@ -94,3 +94,24 @@ Per workstream restrictions, production algorithms were **not** modified; each c
    Inputs use `step={currency === 'JPY' ? '1' : '0.01'}` instead of deriving step from `currencyFractionDigits(currency)` (`10 ** -digits`), which prevents entering valid fractional values for 3-decimal currencies (e.g. `KWD`, `BHD`) and allows decimals for other 0-decimal currencies (e.g. `KRW`).
 4. **Incomplete date validation in `ExpensesTab` (`components/trips/workspace/expenses-tab.tsx:144`):**
    `saveExpense` checks only `/^\d{4}-\d{2}-\d{2}$/` rather than reusing `isIsoDate(date)` from `lib/trips/balances.ts`, allowing impossible calendar dates (e.g. `2026-02-30`) to pass form submission only to be excluded from balances later.
+
+
+## Resolution status — 7 December 2026
+
+The four confirmed calculation bugs have been fixed on `main`:
+
+- **BUG-1 — Fixed:** exact split validation rejects unsafe totals and unsafe running sums. The exported split summation helper also throws instead of silently rounding an unsafe total.
+- **BUG-2 — Fixed:** equal splits reject blank, whitespace-only and duplicate member IDs.
+- **BUG-3 — Fixed:** `simplifyDebts` validates its zero-sum invariant using `BigInt`, while each individual balance and generated transfer remains a safe integer.
+- **BUG-4 — Fixed:** balance aggregation reports `duplicate-settlement`, counts only the first occurrence, and marks the ledger unreconciled so a payment plan is not presented as trustworthy.
+
+The additional audit observations have also been addressed:
+
+- **Comma grouping:** amount parsing accepts valid Indian or international thousands grouping and rejects malformed grouping.
+- **Unreconciled empty state:** an invalid ledger now displays “Payment plan unavailable” instead of “All square”.
+- **Currency precision:** amount and exact-share fields derive their input step from the selected currency's fractional digits.
+- **Date validation:** expense submission uses the real ISO calendar-date validator, rejecting impossible dates such as 30 February.
+
+The expense, balance and settlement regression tests were extended to assert the corrected cases. The nullability errors previously reported in `live-trips-section.tsx` were also addressed by capturing the authenticated user after the null guard.
+
+**Verification note:** changes have been reviewed against the regression tests and repository types, but no test/build command has been executed from the GitHub connector. Run `pnpm test`, `pnpm exec tsc --noEmit`, and `NODE_ENV=production pnpm build` in the local clone to obtain execution results.

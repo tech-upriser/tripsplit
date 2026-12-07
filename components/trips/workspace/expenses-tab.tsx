@@ -13,7 +13,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { isIsoDate } from '@/lib/trips/balances'
 import {
+  currencyFractionDigits,
   exactSplitsMatchTotal,
   formatMinorAmount,
   formatMinorAmountForInput,
@@ -141,7 +143,7 @@ export function ExpensesTab({
       setError('Choose who paid for this expense.')
       return
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!isIsoDate(date)) {
       setError('Choose the date of this expense.')
       return
     }
@@ -311,7 +313,7 @@ export function ExpensesTab({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className={labelClass} htmlFor="expense-amount">Amount ({currency})</label>
-                <Input id="expense-amount" type="number" min="0" step={currency === 'JPY' ? '1' : '0.01'} className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
+                <Input id="expense-amount" type="number" min="0" step={10 ** -currencyFractionDigits(currency)} className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
               </div>
               <div>
                 <label className={labelClass} htmlFor="expense-date">Date</label>
@@ -375,7 +377,7 @@ export function ExpensesTab({
                   {selectedMemberIds.map((memberId) => (
                     <div key={memberId} className="flex items-center justify-between gap-3">
                       <label htmlFor={`exact-${memberId}`} className="min-w-0 truncate text-sm">{members.find((member) => member.id === memberId)?.name}</label>
-                      <Input id={`exact-${memberId}`} type="number" min="0" step={currency === 'JPY' ? '1' : '0.01'} className="h-9 w-32 rounded-lg text-right text-sm" value={exactAmounts[memberId] ?? ''} onChange={(event) => setExactAmounts((current) => ({ ...current, [memberId]: event.target.value }))} placeholder="0.00" />
+                      <Input id={`exact-${memberId}`} type="number" min="0" step={10 ** -currencyFractionDigits(currency)} className="h-9 w-32 rounded-lg text-right text-sm" value={exactAmounts[memberId] ?? ''} onChange={(event) => setExactAmounts((current) => ({ ...current, [memberId]: event.target.value }))} placeholder="0.00" />
                     </div>
                   ))}
                   <p className="text-xs text-muted-foreground">
