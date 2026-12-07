@@ -254,8 +254,15 @@ service cloud.firestore {
               && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
               && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
             )
-          );
-
+          ) || (
+        // Active members bump the shared ledger version in the same transaction
+        // as every expense or settlement mutation.
+        signedIn()
+        && isTripMember(tripId)
+        && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt == request.time
+      );
         allow update: if signedIn()
           && memberId == request.auth.uid
           && resource.data.role == 'member'
@@ -336,11 +343,11 @@ service cloud.firestore {
           && request.resource.data.participantIds.size() == request.resource.data.splits.size()
           && request.resource.data.participantIds.hasOnly(get(tripPath(tripId)).data.memberIds)
           && request.resource.data.includedMemberIdsOverride is list
+          && request.resource.data.includedMemberIdsOverride.hasOnly(request.resource.data.participantIds)
           && (
             request.resource.data.includedMemberIdsOverride.size() == 0
             || isTripAdmin(tripId)
           )
-          && request.resource.data.includedMemberIdsOverride.hasOnly(request.resource.data.participantIds)
           && request.resource.data.notes is string
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.createdAt == request.time
@@ -378,101 +385,7 @@ service cloud.firestore {
           && request.resource.data.currency == get(tripPath(tripId)).data.baseCurrency
           && request.resource.data.category in ['stay', 'food', 'transport', 'activities', 'shopping', 'other']
           && request.resource.data.paidByMemberId in get(tripPath(tripId)).data.memberIds
-          && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}
-          && request.resource.data.includedMemberIdsOverride.hasOnly(request.resource.data.participantIds)
-          && (
-            isTripAdmin(tripId)
-            || request.resource.data.includedMemberIdsOverride == resource.data.includedMemberIdsOverride
-          );
-
-        allow delete: if isTripMember(tripId)
-          && get(tripPath(tripId)).data.status == 'active'
-          && (isTripAdmin(tripId) || resource.data.createdBy == request.auth.uid);
-      }
-
-      match /settlements/{settlementId} {
-        allow get, list: if isTripParticipant(tripId);
-
-        allow create: if isTripMember(tripId)
-          && get(tripPath(tripId)).data.status == 'active'
-          && request.resource.data.keys().hasOnly([
-            'id',
-            'fromMemberId',
-            'toMemberId',
-            'amountMinor',
-            'currency',
-            'date',
-            'status',
-            'notes',
-            'createdAt',
-            'updatedAt',
-            'createdBy',
-            'updatedBy',
-            'voidedAt'
-          ])
-          && request.resource.data.id == settlementId
-          && request.resource.data.fromMemberId in get(tripPath(tripId)).data.memberIds
-          && request.resource.data.toMemberId in get(tripPath(tripId)).data.memberIds
-          && request.resource.data.fromMemberId != request.resource.data.toMemberId
-          && request.resource.data.amountMinor is int
-          && request.resource.data.amountMinor > 0
-          && request.resource.data.currency == get(tripPath(tripId)).data.baseCurrency
           && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
-          && request.resource.data.status == 'recorded'
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.updatedBy == request.auth.uid;
-
-        allow update: if isTripMember(tripId)
-          && get(tripPath(tripId)).data.status == 'active'
-          && (isTripAdmin(tripId) || resource.data.createdBy == request.auth.uid)
-          && resource.data.status == 'recorded'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status',
-            'voidedAt',
-            'updatedAt',
-            'updatedBy'
-          ])
-          && request.resource.data.status == 'voided'
-          && request.resource.data.voidedAt is timestamp
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.updatedBy == request.auth.uid;
-
-        allow delete: if false;
-      }
-
-    }
-
-    match /inviteCodes/{code} {
-      allow get: if signedIn() && resource.data.status == 'active';
-      allow list: if false;
-
-      allow create: if signedIn()
-        && code.matches('^[A-Z0-9]{6}$')
-        && !exists(inviteCodePath(code))
-        && request.resource.data.keys().hasOnly([
-          'tripId',
-          'createdBy',
-          'createdAt',
-          'status'
-        ])
-        && request.resource.data.tripId is string
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.status == 'active'
-        && getAfter(tripPath(request.resource.data.tripId)).data.inviteCode == code
-        && getAfter(tripPath(request.resource.data.tripId)).data.createdBy == request.auth.uid;
-
-      allow update, delete: if false;
-    }
-
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-)
           && request.resource.data.incurredAt is timestamp
           && request.resource.data.splitType in ['equal', 'exact']
           && request.resource.data.splits is list
@@ -481,12 +394,13 @@ service cloud.firestore {
           && request.resource.data.participantIds.size() <= 30
           && request.resource.data.participantIds.size() == request.resource.data.splits.size()
           && request.resource.data.participantIds.hasOnly(get(tripPath(tripId)).data.memberIds)
+          && request.resource.data.includedMemberIdsOverride is list
           && request.resource.data.includedMemberIdsOverride.hasOnly(request.resource.data.participantIds)
           && (
-            request.resource.data.includedMemberIdsOverride.size() == 0
-            || isTripAdmin(tripId)
+            isTripAdmin(tripId)
             || request.resource.data.includedMemberIdsOverride == resource.data.includedMemberIdsOverride
-          );
+          )
+          && request.resource.data.notes is string;
 
         allow delete: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
@@ -510,8 +424,7 @@ service cloud.firestore {
             'createdAt',
             'updatedAt',
             'createdBy',
-            'updatedBy',
-            'voidedAt'
+            'updatedBy'
           ])
           && request.resource.data.id == settlementId
           && request.resource.data.fromMemberId in get(tripPath(tripId)).data.memberIds
@@ -538,13 +451,12 @@ service cloud.firestore {
             'updatedBy'
           ])
           && request.resource.data.status == 'voided'
-          && request.resource.data.voidedAt is timestamp
+          && request.resource.data.voidedAt == request.time
           && request.resource.data.updatedAt == request.time
           && request.resource.data.updatedBy == request.auth.uid;
 
         allow delete: if false;
       }
-
     }
 
     match /inviteCodes/{code} {
