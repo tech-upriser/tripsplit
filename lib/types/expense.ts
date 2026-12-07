@@ -18,6 +18,10 @@ export interface TripExpense {
   incurredAt?: string
   /** Admin-approved participants outside their membership window. */
   includedMemberIdsOverride?: string[]
+  /** Firebase UID that created the record. */
+  createdBy?: string
+  /** Firebase UID that last edited the record. */
+  updatedBy?: string
   splitType: SplitType
   splits: TripExpenseSplit[]
   notes?: string

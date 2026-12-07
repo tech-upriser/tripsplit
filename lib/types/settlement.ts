@@ -19,4 +19,8 @@ export interface TripSettlement extends SuggestedTransfer {
   notes?: string
   /** ISO timestamp the record was voided, when applicable. */
   voidedAt?: string
+  /** Firebase UID that recorded the payment. */
+  createdBy?: string
+  /** Firebase UID that last changed the record. */
+  updatedBy?: string
 }
