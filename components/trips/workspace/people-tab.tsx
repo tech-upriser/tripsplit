@@ -54,7 +54,8 @@ export function PeopleTab({
   }
 
   const joinedCount = members.filter((member) => member.status === 'joined').length
-  const pendingCount = members.length - joinedCount
+  const pendingCount = members.filter((member) => member.status === 'pending-invite').length
+  const formerCount = members.filter((member) => member.status === 'left').length
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
@@ -68,6 +69,7 @@ export function PeopleTab({
           <div className="flex gap-2 text-xs">
             <span className="rounded-full bg-secondary px-3 py-1.5 font-medium text-primary">{joinedCount} joined</span>
             <span className="rounded-full border border-border px-3 py-1.5 font-medium text-muted-foreground">{pendingCount} pending</span>
+            {formerCount > 0 && <span className="rounded-full border border-border px-3 py-1.5 font-medium text-muted-foreground">{formerCount} former</span>}
           </div>
         </div>
 
@@ -86,7 +88,7 @@ export function PeopleTab({
                 </div>
                 <p className="truncate text-xs text-muted-foreground">{member.email}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {member.status === 'joined' ? 'Joined the trip' : 'Invitation pending · not sent'}
+                  {member.status === 'joined' ? 'Joined the trip' : member.status === 'left' ? 'Former traveller' : 'Invitation pending · not sent'}
                 </p>
               </div>
               {member.status === 'pending-invite' && (

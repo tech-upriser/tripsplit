@@ -14,6 +14,10 @@ export interface TripExpense {
   category: ExpenseCategory
   paidByMemberId: string
   date: string
+  /** Exact ISO timestamp when the cost was incurred; optional for legacy records. */
+  incurredAt?: string
+  /** Admin-approved participants outside their membership window. */
+  includedMemberIdsOverride?: string[]
   splitType: SplitType
   splits: TripExpenseSplit[]
   notes?: string
