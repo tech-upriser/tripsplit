@@ -56,9 +56,10 @@ interface AuthDialogProps {
   mode: AuthMode
   onModeChange: (mode: AuthMode) => void
   inviteCode?: string
+  onSuccess?: () => void
 }
 
-export function AuthDialog({ open, onOpenChange, mode, onModeChange, inviteCode }: AuthDialogProps) {
+export function AuthDialog({ open, onOpenChange, mode, onModeChange, inviteCode, onSuccess }: AuthDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -68,7 +69,7 @@ export function AuthDialog({ open, onOpenChange, mode, onModeChange, inviteCode 
         )}
       >
         {/* Keyed by mode so each form starts clean when switching. */}
-        <AuthForm key={mode} mode={mode} onModeChange={onModeChange} inviteCode={inviteCode} />
+        <AuthForm key={mode} mode={mode} onModeChange={onModeChange} inviteCode={inviteCode} onSuccess={onSuccess} />
       </DialogContent>
     </Dialog>
   )
@@ -119,7 +120,11 @@ function AuthForm({
           : mode === 'login'
             ? await authService.signIn({ email, password: values.password })
             : await authService.sendPasswordReset(email)
-      setResult(response)
+      if (response.ok && mode !== 'reset') {
+        onSuccess?.()
+      } else {
+        setResult(response)
+      }
     } catch {
       setResult({ ok: false, code: 'unknown', message: 'Something went wrong. Please try again.' })
     } finally {
@@ -245,6 +250,12 @@ function AuthForm({
             </Field>
           )}
         </FieldGroup>
+
+        {result?.ok && mode === 'reset' && (
+          <p role="status" className="rounded-2xl border border-primary/15 bg-secondary p-4 text-sm leading-relaxed text-secondary-foreground">
+            {result.message ?? 'Password reset instructions have been sent.'}
+          </p>
+        )}
 
         {result && !result.ok && (
           <p
