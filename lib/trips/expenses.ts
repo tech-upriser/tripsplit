@@ -5,7 +5,7 @@ export function currencyFractionDigits(currency: string) {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency,
-    }).resolvedOptions().maximumFractionDigits
+    }).resolvedOptions().maximumFractionDigits ?? 2
   } catch {
     return 2
   }
