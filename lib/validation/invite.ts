@@ -1,13 +1,14 @@
 export const INVITE_CODE_LENGTH = 6
 
 /**
- * Accepts a raw code ("ab12cd", "AB-12CD") or a pasted invite link
- * (".../join/AB12CD") and returns the uppercase code characters.
+ * Accepts a raw code, a /join/CODE path, or TripSplit's share link
+ * format (/home?join=CODE).
  */
 export function normalizeInviteCode(raw: string): string {
   const trimmed = raw.trim()
-  const fromLink = trimmed.match(/\/join\/([A-Za-z0-9-]+)/)
-  const source = fromLink ? fromLink[1] : trimmed
+  const fromQuery = trimmed.match(/[?&]join=([A-Za-z0-9-]+)/i)
+  const fromPath = trimmed.match(/\/join\/([A-Za-z0-9-]+)/i)
+  const source = fromQuery?.[1] ?? fromPath?.[1] ?? trimmed
   return source.replace(/[\s-]/g, '').toUpperCase()
 }
 
