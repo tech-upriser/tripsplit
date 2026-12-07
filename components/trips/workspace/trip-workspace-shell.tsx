@@ -307,7 +307,7 @@ export function TripWorkspaceShell({
         {activeTab === 'itinerary' && <ItineraryTab trip={record.trip} onSaveTrip={saveTrip} />}
         {activeTab === 'people' && <PeopleTab
             members={record.members}
-            lockedMemberIds={record.expenses.flatMap((expense) => expense.splits.map((split) => split.memberId))}
+            lockedMemberIds={record.expenses.flatMap((expense) => [expense.paidByMemberId, ...expense.splits.map((split) => split.memberId)])}
             onSaveMembers={saveMembers}
           />}
         {activeTab === 'expenses' && (
