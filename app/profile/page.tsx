@@ -1,9 +1,10 @@
-import { ChevronRight, ExternalLink, Info, LogOut, type LucideIcon } from 'lucide-react'
+import { ChevronRight, ExternalLink, Info, type LucideIcon } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { DashboardShell } from '@/components/app-shell/dashboard-shell'
 import { MemberAvatar } from '@/components/shared/member-avatar'
+import { SignOutAction } from '@/components/profile/sign-out-action'
 import { buildDashboardView, getDashboardData, type DemoScenario } from '@/lib/data/dashboard-repository'
 import { cn } from '@/lib/utils'
 import { normalizeInviteCode, validateInviteCode } from '@/lib/validation/invite'
@@ -69,16 +70,7 @@ export default async function ProfilePage({
                 <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
               </Link>
             </li>
-            <li>
-              <button
-                type="button"
-                disabled
-                data-testid="profile-sign-out-button"
-                className={cn(rowClass, 'cursor-not-allowed text-muted-foreground')}
-              >
-                <RowLabel icon={LogOut} label="Sign out" hint="Available once sign-in is connected" />
-              </button>
-            </li>
+            <SignOutAction rowClass={rowClass} />
           </ul>
         </section>
       </div>
