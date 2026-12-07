@@ -76,7 +76,9 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
   const [members, setMembers] = useState<LiveTripMember[]>([])
   const [expenses, setExpenses] = useState<TripExpense[]>([])
   const [settlements, setSettlements] = useState<TripSettlement[]>([])
-  const [ledgerLoading, setLedgerLoading] = useState(true)
+  const [expensesReady, setExpensesReady] = useState(false)
+  const [settlementsReady, setSettlementsReady] = useState(false)
+  const ledgerLoading = !expensesReady || !settlementsReady
   const [ledgerError, setLedgerError] = useState('')
   const [activeTab, setActiveTab] = useState<TripWorkspaceTab>('overview')
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
@@ -212,26 +214,26 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
       tripId,
       (nextExpenses) => {
         setExpenses(nextExpenses)
-        setLedgerLoading(false)
+        setExpensesReady(true)
         setLedgerError('')
       },
       (snapshotError) => {
         console.error('Could not load TripSplit expenses.', snapshotError)
         setLedgerError('Shared expenses could not be loaded. Check your Firestore rules and try again.')
-        setLedgerLoading(false)
+        setExpensesReady(true)
       },
     )
     const unsubscribeSettlements = subscribeToTripSettlements(
       tripId,
       (nextSettlements) => {
         setSettlements(nextSettlements)
-        setLedgerLoading(false)
+        setSettlementsReady(true)
         setLedgerError('')
       },
       (snapshotError) => {
         console.error('Could not load TripSplit settlements.', snapshotError)
         setLedgerError('Payment history could not be loaded. Check your Firestore rules and try again.')
-        setLedgerLoading(false)
+        setSettlementsReady(true)
       },
     )
 

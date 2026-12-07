@@ -352,7 +352,8 @@ service cloud.firestore {
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedBy == request.auth.uid
-          && request.resource.data.updatedAt == request.time;
+          && request.resource.data.updatedAt == request.time
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
         allow update: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
@@ -400,11 +401,13 @@ service cloud.firestore {
             isTripAdmin(tripId)
             || request.resource.data.includedMemberIdsOverride == resource.data.includedMemberIdsOverride
           )
-          && request.resource.data.notes is string;
+          && request.resource.data.notes is string
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
         allow delete: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
-          && (isTripAdmin(tripId) || resource.data.createdBy == request.auth.uid);
+          && (isTripAdmin(tripId) || resource.data.createdBy == request.auth.uid)
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
       }
 
       match /settlements/{settlementId} {
@@ -438,7 +441,8 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time
           && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.updatedBy == request.auth.uid;
+          && request.resource.data.updatedBy == request.auth.uid
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
         allow update: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
@@ -453,7 +457,8 @@ service cloud.firestore {
           && request.resource.data.status == 'voided'
           && request.resource.data.voidedAt == request.time
           && request.resource.data.updatedAt == request.time
-          && request.resource.data.updatedBy == request.auth.uid;
+          && request.resource.data.updatedBy == request.auth.uid
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
         allow delete: if false;
       }

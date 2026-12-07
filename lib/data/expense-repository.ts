@@ -167,13 +167,13 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
     }
 
     let createdBy = user.uid
-    let createdAt: unknown = serverTimestamp()
+    let createdAt: Timestamp | ReturnType<typeof serverTimestamp> = serverTimestamp()
     if (existingData) {
       if (existingData.createdBy !== user.uid && !isAdmin) {
         throw new Error('Only the person who added this expense or the Trip Admin can edit it.')
       }
       createdBy = typeof existingData.createdBy === 'string' ? existingData.createdBy : user.uid
-      createdAt = existingData.createdAt
+      if (existingData.createdAt instanceof Timestamp) createdAt = existingData.createdAt
     }
 
     transaction.set(expenseRef, {
