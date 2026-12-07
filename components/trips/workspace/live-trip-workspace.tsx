@@ -10,6 +10,7 @@ import { Logo } from '@/components/brand/logo'
 import { MemberAvatar } from '@/components/shared/member-avatar'
 import { getFirestoreDb } from '@/lib/firebase/client'
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
+import { tripService } from '@/lib/data/trip-service'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
 
 interface LiveTripStop {
@@ -214,6 +215,19 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
       setError('Could not copy the invitation link. You can share the six-character code instead.')
     }
   }
+
+  useEffect(() => {
+    if (!trip || !member || member.role !== 'admin' || trip.inviteCode) return
+
+    let cancelled = false
+    void tripService.ensureInviteCode(tripId).then((result) => {
+      if (!cancelled && !result.ok) setError(result.message)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [tripId, trip?.inviteCode, member?.role])
 
   if (loading || authLoading) {
     return (

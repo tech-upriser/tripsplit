@@ -83,7 +83,7 @@ function JoinTripForm({ prefill, onClose }: { prefill: string; onClose: () => vo
     if (!authUser) {
       setNotice('Log in or create your account to join this trip. Your invitation code will be kept for you.')
       onClose()
-      openAuth('login', { inviteCode: code })
+      openAuth('signup', { inviteCode: code })
       return
     }
 
@@ -97,6 +97,8 @@ function JoinTripForm({ prefill, onClose }: { prefill: string; onClose: () => vo
       }
       if (result.code === 'not-configured') setNotice(result.message)
       else setError(result.message)
+    } catch {
+      setError('We could not join this trip just now. Check your connection and try again.')
     } finally {
       setPending(false)
     }

@@ -26,9 +26,14 @@ export type CreateTripResult =
   | { ok: true; source: 'demo' | 'live'; tripId: string }
   | { ok: false; code: 'not-configured' | 'permission-denied' | 'unauthenticated' | 'unknown'; message: string }
 
+export type EnsureInviteCodeResult =
+  | { ok: true; code: string }
+  | { ok: false; code: 'not-configured' | 'not-admin' | 'permission-denied' | 'unknown'; message: string }
+
 export interface TripService {
   joinByInviteCode(code: string): Promise<JoinTripResult>
   createTrip(input: CreateTripInput, creator: DashboardUser): Promise<CreateTripResult>
+  ensureInviteCode(tripId: string): Promise<EnsureInviteCodeResult>
 }
 
 function firebaseErrorCode(error: unknown) {
@@ -50,6 +55,85 @@ function normalizeCode(value: string) {
 }
 
 const tripServiceImplementation: TripService = {
+  async ensureInviteCode(tripId) {
+    const user = getFirebaseAuth()?.currentUser
+    const db = getFirestoreDb()
+    if (!user || !db) {
+      return {
+        ok: false,
+        code: 'not-configured',
+        message: 'Sign in and configure Firebase before generating a trip invitation.',
+      }
+    }
+
+    try {
+      return await runTransaction(db, async (transaction) => {
+        const tripRef = doc(db, 'trips', tripId)
+        const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
+        const [tripSnapshot, memberSnapshot] = await Promise.all([
+          transaction.get(tripRef),
+          transaction.get(memberRef),
+        ])
+
+        if (!tripSnapshot.exists() || !memberSnapshot.exists()) {
+          return {
+            ok: false as const,
+            code: 'not-admin' as const,
+            message: 'You must be a trip member to generate an invitation.',
+          }
+        }
+
+        const trip = tripSnapshot.data()
+        const member = memberSnapshot.data()
+        if (typeof trip.inviteCode === 'string' && trip.inviteCode) {
+          return { ok: true as const, code: trip.inviteCode }
+        }
+        if (member.role !== 'admin') {
+          return {
+            ok: false as const,
+            code: 'not-admin' as const,
+            message: 'Only the trip Admin can create an invitation code.',
+          }
+        }
+
+        const inviteCode = createInviteCode()
+        const inviteRef = doc(db, 'inviteCodes', inviteCode)
+        const existingMemberIds = Array.isArray(trip.memberIds) ? trip.memberIds : [trip.createdBy]
+        const memberIds = existingMemberIds.includes(user.uid)
+          ? existingMemberIds
+          : [...existingMemberIds, user.uid]
+
+        transaction.update(tripRef, {
+          inviteCode,
+          memberIds,
+          memberCount: typeof trip.memberCount === 'number' ? trip.memberCount : memberIds.length,
+          updatedAt: serverTimestamp(),
+        })
+        transaction.set(inviteRef, {
+          tripId,
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          status: 'active',
+        })
+
+        return { ok: true as const, code: inviteCode }
+      })
+    } catch (error) {
+      if (firebaseErrorCode(error) === 'permission-denied') {
+        return {
+          ok: false,
+          code: 'permission-denied',
+          message: 'Firestore denied invitation creation. Deploy the latest firestore.rules file and try again.',
+        }
+      }
+      return {
+        ok: false,
+        code: 'unknown',
+        message: error instanceof Error ? error.message : 'The invitation code could not be created.',
+      }
+    }
+  },
+
   async joinByInviteCode(rawCode) {
     const auth = getFirebaseAuth()
     const user = auth?.currentUser

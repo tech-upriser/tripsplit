@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { AlertCircle, LoaderCircle } from 'lucide-react'
-import { collection, onSnapshot, query, where } from 'firebase/firestore'
+import { collection, onSnapshot, query, where, type DocumentData, type QueryDocumentSnapshot } from 'firebase/firestore'
 
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { JourneysSection } from '@/components/dashboard/journeys-section'
@@ -64,7 +64,7 @@ export function LiveTripsSection({
       setLoading(false)
     }
 
-    function toTripSummary(tripDoc: (typeof ownRecords extends Map<string, infer T> ? T : never) | any): TripSummary | null {
+    function toTripSummary(tripDoc: QueryDocumentSnapshot<DocumentData>): TripSummary | null {
       const data = tripDoc.data()
       const route = Array.isArray(data.route) ? data.route : []
       if (
