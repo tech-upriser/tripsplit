@@ -179,7 +179,7 @@ export function StepInvites({
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 font-mono tracking-widest">
             <Link2 className="size-3.5" aria-hidden="true" />
-            Code generated on save
+            Ready after Firebase setup
           </span>
         </div>
       </div>

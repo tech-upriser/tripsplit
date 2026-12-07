@@ -199,10 +199,6 @@ export function moveIntermediateStop(
 export function toCreateTripInput(draft: CreateTripDraft): CreateTripInput {
   const stops: TripStop[] = draft.stops.map((stop, index) => {
     const outgoing = draft.segments[index]
-    const notesParts = [
-      stop.stayDuration ? `Stay: ${stop.stayDuration.trim()}` : '',
-      stop.notes?.trim() ?? '',
-    ].filter(Boolean)
 
     return {
       id: stop.id,
@@ -210,7 +206,8 @@ export function toCreateTripInput(draft: CreateTripDraft): CreateTripInput {
       order: (index + 1) * 100,
       arrivalAt: stop.arrivalAt || undefined,
       departureAt: stop.departureAt || undefined,
-      notes: notesParts.length > 0 ? notesParts.join(' · ') : undefined,
+      stayDuration: stop.stayDuration?.trim() || undefined,
+      notes: stop.notes?.trim() || undefined,
       modeToNext: outgoing?.mode,
     }
   })

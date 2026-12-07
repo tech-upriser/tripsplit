@@ -1,15 +1,19 @@
 import type { Metadata } from 'next'
 
-import { ComingNext } from '@/components/shared/coming-next'
+import { TripWorkspaceShell } from '@/components/trips/workspace/trip-workspace-shell'
 
-export const metadata: Metadata = { title: 'Trip — TripSplit', robots: { index: false } }
+export const metadata: Metadata = {
+  title: 'Trip workspace — TripSplit',
+  robots: { index: false, follow: false },
+}
 
-export default function TripWorkspacePage() {
-  return (
-    <ComingNext
-      eyebrow="Trip workspace"
-      title="This trip’s workspace is coming next."
-      description="Itinerary, expenses, members and settlements will live here. For now, head back to your journeys."
-    />
-  )
+export default async function TripWorkspacePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ tripId: string }>
+  searchParams: Promise<{ tab?: string }>
+}) {
+  const [{ tripId }, { tab }] = await Promise.all([params, searchParams])
+  return <TripWorkspaceShell tripId={tripId} initialTab={tab} />
 }

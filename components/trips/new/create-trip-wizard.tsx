@@ -176,12 +176,12 @@ export function CreateTripWizard({
     setSubmitError(undefined)
     setSubmitting(true)
     try {
-      const result = await tripService.createTrip(toCreateTripInput(draft))
+      const result = await tripService.createTrip(toCreateTripInput(draft), creator)
       if (!result.ok) {
         setSubmitError(result.message)
         return
       }
-      router.push(`/trips/${encodeURIComponent(result.tripId)}`)
+      router.push(`/trips/${encodeURIComponent(result.tripId)}?preview=${result.source}`)
     } catch {
       setSubmitError('Something went wrong while preparing your trip. Please try again.')
     } finally {
@@ -350,7 +350,7 @@ export function CreateTripWizard({
               ) : (
                 <Sparkles data-icon="inline-start" aria-hidden="true" />
               )}
-              {submitting ? 'Opening workspace…' : 'Create my trip'}
+              {submitting ? 'Saving trip…' : 'Create my trip'}
             </Button>
           )}
         </div>
