@@ -2,6 +2,8 @@ import {
   Timestamp,
   collection,
   doc,
+  getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   orderBy,
   query,
@@ -102,15 +104,16 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
 
   const tripRef = doc(db, 'trips', tripId)
   const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
-  const membersQuery = query(collection(db, 'trips', tripId, 'members'))
   const expenseRef = doc(db, 'trips', tripId, 'expenses', expense.id)
+  const relatedMemberIds = [...new Set([expense.paidByMemberId, ...expense.splits.map((split) => split.memberId)])]
+  const relatedMemberRefs = relatedMemberIds.map((memberId) => doc(db, 'trips', tripId, 'members', memberId))
 
   await runTransaction(db, async (transaction) => {
-    const [tripSnapshot, currentMemberSnapshot, membersSnapshot, existingExpenseSnapshot] = await Promise.all([
+    const [tripSnapshot, currentMemberSnapshot, existingExpenseSnapshot, ...relatedMemberSnapshots] = await Promise.all([
       transaction.get(tripRef),
       transaction.get(memberRef),
-      transaction.get(membersQuery),
       transaction.get(expenseRef),
+      ...relatedMemberRefs.map((memberDocRef) => transaction.get(memberDocRef)),
     ])
     if (!tripSnapshot.exists()) throw new Error('This trip could not be found.')
     if (!currentMemberSnapshot.exists() || currentMemberSnapshot.data().status !== 'joined') {
@@ -121,10 +124,13 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
 
     const currentMember = currentMemberSnapshot.data()
     const isAdmin = currentMember.role === 'admin'
-    const memberships = membersSnapshot.docs.map((memberDoc) => {
-      const data = memberDoc.data()
+    const memberships = relatedMemberSnapshots.map((snapshot, index) => {
+      if (!snapshot.exists()) {
+        throw new Error('A selected traveller is not a member of this trip.')
+      }
+      const data = snapshot.data()
       return {
-        id: memberDoc.id,
+        id: relatedMemberIds[index]!,
         status: data.status === 'left' ? 'left' as const : data.status === 'pending-invite' ? 'pending-invite' as const : 'joined' as const,
         joinedAt: asIso(data.joinedAt),
         leftAt: asIso(data.leftAt) || undefined,
@@ -147,26 +153,27 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
       overrides.length === priorOverrides.length &&
       overrides.every((id) => priorOverrides.includes(id))
     if (!isAdmin && (overrides.length > 0 || priorOverrides.length > 0) && !preservesPriorAdminOverride) {
-      throw new Error('Only the Trip Admin can add or change a fixed-expense override.')
+      throw new Error('Only the Trip Admin can add, remove or change a fixed-expense override.')
     }
+
     const splitMemberIds = expense.splits.map((split) => split.memberId)
     if (overrides.some((id) => !splitMemberIds.includes(id))) {
       throw new Error('An Admin override must belong to someone selected for this expense.')
     }
-    const eligibleIds = new Set(getEligibleExpenseMemberIds(memberships, incurredAt.toISOString(), overrides))
+    const splitMemberships = memberships.filter((item) => splitMemberIds.includes(item.id))
+    const eligibleIds = new Set(getEligibleExpenseMemberIds(splitMemberships, incurredAt.toISOString(), overrides))
     if (splitMemberIds.some((id) => !eligibleIds.has(id))) {
       throw new Error('One or more selected travellers were not part of the trip when this expense occurred. Ask the Trip Admin to approve a fixed-expense override.')
     }
 
     let createdBy = user.uid
     let createdAt: unknown = serverTimestamp()
-    if (existingExpenseSnapshot.exists()) {
-      const existing = existingExpenseSnapshot.data()
-      if (existing.createdBy !== user.uid && !isAdmin) {
+    if (existingData) {
+      if (existingData.createdBy !== user.uid && !isAdmin) {
         throw new Error('Only the person who added this expense or the Trip Admin can edit it.')
       }
-      createdBy = typeof existing.createdBy === 'string' ? existing.createdBy : user.uid
-      createdAt = existing.createdAt
+      createdBy = typeof existingData.createdBy === 'string' ? existingData.createdBy : user.uid
+      createdAt = existingData.createdAt
     }
 
     transaction.set(expenseRef, {
@@ -188,6 +195,7 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
       updatedBy: user.uid,
       updatedAt: serverTimestamp(),
     })
+    transaction.update(tripRef, { updatedAt: serverTimestamp() })
   })
 }
 
@@ -215,6 +223,7 @@ export async function deleteTripExpense(tripId: string, expenseId: string): Prom
     }
     if (tripSnapshot.data().status !== 'active') throw new Error('This trip is closed. Expenses are read-only.')
     transaction.delete(expenseRef)
+    transaction.update(tripRef, { updatedAt: serverTimestamp() })
   })
 }
 
@@ -228,39 +237,54 @@ export async function recordTripSettlement(tripId: string, suggestion: Suggested
   const membersQuery = query(collection(db, 'trips', tripId, 'members'))
   const expensesQuery = query(collection(db, 'trips', tripId, 'expenses'))
   const settlementsQuery = query(collection(db, 'trips', tripId, 'settlements'))
+
+  // Transaction.get() accepts document references. Read the ledger first,
+  // then compare the trip version inside the transaction before committing.
+  const [observedTrip, membersSnapshot, expenseSnapshot, settlementSnapshot] = await Promise.all([
+    getDocFromServer(tripRef),
+    getDocsFromServer(membersQuery),
+    getDocsFromServer(expensesQuery),
+    getDocsFromServer(settlementsQuery),
+  ])
+  if (!observedTrip.exists()) throw new Error('This trip could not be found.')
+  const observedVersion = observedTrip.data().updatedAt
+  if (!(observedVersion instanceof Timestamp)) {
+    throw new Error('This trip is missing its update version. Refresh the trip and try again.')
+  }
+
+  const ledger = {
+    currency: String(observedTrip.data().baseCurrency ?? 'INR'),
+    members: membersSnapshot.docs.map((item) => ({ id: item.id })),
+    expenses: expenseSnapshot.docs.map((item) => mapExpense(item.id, item.data())),
+    settlements: settlementSnapshot.docs.map((item) => mapSettlement(item.id, item.data())),
+  }
+  const currentPlan = buildSettlementPlan(ledger)
+  if (!currentPlan.some((item) => isSameTransfer(item, suggestion))) {
+    throw new Error('The payment plan changed. Refresh the balances and review the latest suggestion.')
+  }
+
   const settlementRef = doc(collection(db, 'trips', tripId, 'settlements'))
   const now = new Date()
-  const nowIso = now.toISOString()
+  const result = recordSuggestedSettlement(ledger, suggestion, {
+    id: settlementRef.id,
+    now: now.toISOString(),
+    date: now.toISOString().slice(0, 10),
+  })
+  if (!result.ok) throw new Error(result.message)
 
   await runTransaction(db, async (transaction) => {
-    const [tripSnapshot, memberSnapshot, membersSnapshot, expenseSnapshot, settlementSnapshot] = await Promise.all([
+    const [tripSnapshot, memberSnapshot] = await Promise.all([
       transaction.get(tripRef),
       transaction.get(memberRef),
-      transaction.get(membersQuery),
-      transaction.get(expensesQuery),
-      transaction.get(settlementsQuery),
     ])
     if (!tripSnapshot.exists() || !memberSnapshot.exists() || memberSnapshot.data().status !== 'joined') {
       throw new Error('Only active trip members can record payments.')
     }
-    if (tripSnapshot.data().status !== 'active') throw new Error('This trip is closed and payments are locked.')
-
-    const ledger = {
-      currency: String(tripSnapshot.data().baseCurrency ?? 'INR'),
-      members: membersSnapshot.docs.map((item) => ({ id: item.id })),
-      expenses: expenseSnapshot.docs.map((item) => mapExpense(item.id, item.data())),
-      settlements: settlementSnapshot.docs.map((item) => mapSettlement(item.id, item.data())),
+    const currentTrip = tripSnapshot.data()
+    if (currentTrip.status !== 'active') throw new Error('This trip is closed and payments are locked.')
+    if (!(currentTrip.updatedAt instanceof Timestamp) || !currentTrip.updatedAt.isEqual(observedVersion)) {
+      throw new Error('The trip ledger changed while you were recording this payment. Refresh the balances and try again.')
     }
-    const currentPlan = buildSettlementPlan(ledger)
-    if (!currentPlan.some((item) => isSameTransfer(item, suggestion))) {
-      throw new Error('The payment plan changed. Refresh the balances and review the latest suggestion.')
-    }
-    const result = recordSuggestedSettlement(ledger, suggestion, {
-      id: settlementRef.id,
-      now: nowIso,
-      date: nowIso.slice(0, 10),
-    })
-    if (!result.ok) throw new Error(result.message)
 
     const settlementDocument: Record<string, unknown> = {
       id: result.settlement.id,
@@ -278,6 +302,7 @@ export async function recordTripSettlement(tripId: string, suggestion: Suggested
     if (result.settlement.notes) settlementDocument.notes = result.settlement.notes
 
     transaction.set(settlementRef, settlementDocument)
+    transaction.update(tripRef, { updatedAt: serverTimestamp() })
   })
 }
 
@@ -312,5 +337,6 @@ export async function voidTripSettlement(tripId: string, settlementId: string): 
       updatedBy: user.uid,
       updatedAt: serverTimestamp(),
     })
+    transaction.update(tripRef, { updatedAt: serverTimestamp() })
   })
 }
