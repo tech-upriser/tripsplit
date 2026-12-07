@@ -3,30 +3,38 @@
 import {
   ArrowLeft,
   CalendarDays,
+  ChartPie,
   Coins,
   LayoutDashboard,
   Map,
   MapPin,
+  Scale,
   Users,
   Wallet,
 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { Logo } from '@/components/brand/logo'
+import { BalancesTab } from '@/components/trips/workspace/balances-tab'
 import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
 import { TripDetailsDialog } from '@/components/trips/workspace/trip-details-dialog'
 import { ItineraryTab } from '@/components/trips/workspace/itinerary-tab'
 import { OverviewTab } from '@/components/trips/workspace/overview-tab'
 import { PeopleTab } from '@/components/trips/workspace/people-tab'
+import { ReportTab } from '@/components/trips/workspace/report-tab'
 import { buttonVariants } from '@/components/ui/button'
 import { getStoredDemoTrip, updateStoredDemoTrip, type StoredDemoTrip } from '@/lib/demo/trip-storage'
+import type { LedgerInput } from '@/lib/trips/balances'
+import { buildTripReport } from '@/lib/trips/report'
+import { recordSuggestedSettlement, voidSettlement, type SettlementMutationResult } from '@/lib/trips/settlements'
 import type { TripExpense } from '@/lib/types/expense'
+import type { SuggestedTransfer } from '@/lib/types/settlement'
 import type { CreateTripInput, TripWorkspaceMember } from '@/lib/types/trip'
 
-export type TripWorkspaceTab = 'overview' | 'itinerary' | 'expenses' | 'people'
+export type TripWorkspaceTab = 'overview' | 'itinerary' | 'expenses' | 'balances' | 'report' | 'people'
 
 const WORKSPACE_TABS: {
   id: TripWorkspaceTab
@@ -36,11 +44,22 @@ const WORKSPACE_TABS: {
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'itinerary', label: 'Itinerary', icon: Map },
   { id: 'expenses', label: 'Expenses', icon: Wallet },
+  { id: 'balances', label: 'Balances', icon: Scale },
+  { id: 'report', label: 'Report', icon: ChartPie },
   { id: 'people', label: 'People', icon: Users },
 ]
 
 function isWorkspaceTab(value: string): value is TripWorkspaceTab {
   return WORKSPACE_TABS.some((tab) => tab.id === value)
+}
+
+function ledgerOf(record: StoredDemoTrip): LedgerInput {
+  return {
+    currency: record.trip.baseCurrency,
+    members: record.members,
+    expenses: record.expenses,
+    settlements: record.settlements,
+  }
 }
 
 function formatDate(value: string) {
@@ -113,7 +132,7 @@ function WorkspaceHero({ record }: { record: StoredDemoTrip }) {
         <div className="absolute inset-0 bg-gradient-to-t from-forest/95 via-forest/35 to-forest/5" />
         <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-5 sm:p-8">
           <span className="w-fit rounded-full border border-white/25 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
-            Trip workspace · Planning
+            {record.status === 'closed' ? 'Trip closed · Final report ready' : 'Trip workspace · Planning'}
           </span>
           <h1 className="max-w-3xl font-serif text-3xl font-semibold tracking-tight text-white sm:text-5xl">
             {trip.name}
@@ -177,6 +196,7 @@ function WorkspaceNavigation({
             <button
               key={tab.id}
               type="button"
+              data-testid={`workspace-tab-${tab.id}`}
               aria-current={selected ? 'page' : undefined}
               onClick={() => onChange(tab.id)}
               className={[
@@ -260,8 +280,48 @@ export function TripWorkspaceShell({
     persist((current) => ({ ...current, expenses }))
   }
 
+  function applySettlement(run: (current: StoredDemoTrip) => SettlementMutationResult): string | null {
+    const outcome: { result?: SettlementMutationResult } = {}
+    const saved = persist((current) => {
+      const result = run(current)
+      outcome.result = result
+      return result.ok ? { ...current, settlements: result.settlements } : current
+    })
+    if (!saved) return 'This change could not be saved.'
+    if (outcome.result && !outcome.result.ok) {
+      setFeedback(outcome.result.message)
+      return outcome.result.message
+    }
+    return null
+  }
+
+  function recordSettlement(transfer: SuggestedTransfer) {
+    const now = new Date()
+    return applySettlement((current) =>
+      recordSuggestedSettlement(ledgerOf(current), transfer, {
+        id: `settlement-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        now: now.toISOString(),
+        date: now.toLocaleDateString('en-CA'),
+      }),
+    )
+  }
+
+  function undoSettlement(settlementId: string) {
+    return applySettlement((current) => voidSettlement(current.settlements, settlementId, new Date().toISOString()))
+  }
+
+  function setClosed(closed: boolean) {
+    persist((current) => ({
+      ...current,
+      status: closed ? 'closed' : 'active',
+      closedAt: closed ? new Date().toISOString() : undefined,
+    }))
+  }
+
+  const report = useMemo(() => (record ? buildTripReport(ledgerOf(record)) : null), [record])
+
   if (!loaded) return <WorkspaceLoading />
-  if (!record) return <WorkspaceMissing />
+  if (!record || !report) return <WorkspaceMissing />
 
   return (
     <div className="min-h-dvh bg-background pb-12">
@@ -307,7 +367,16 @@ export function TripWorkspaceShell({
         {activeTab === 'itinerary' && <ItineraryTab trip={record.trip} onSaveTrip={saveTrip} />}
         {activeTab === 'people' && <PeopleTab
             members={record.members}
-            lockedMemberIds={record.expenses.flatMap((expense) => [expense.paidByMemberId, ...expense.splits.map((split) => split.memberId)])}
+            lockedMemberIds={[
+              ...record.expenses.flatMap((expense) => [
+                expense.paidByMemberId,
+                ...expense.splits.map((split) => split.memberId),
+              ]),
+              ...record.settlements.flatMap((settlement) => [
+                settlement.fromMemberId,
+                settlement.toMemberId,
+              ]),
+            ]}
             onSaveMembers={saveMembers}
           />}
         {activeTab === 'expenses' && (
@@ -315,7 +384,27 @@ export function TripWorkspaceShell({
             expenses={record.expenses}
             members={record.members}
             currency={record.trip.baseCurrency}
+            readOnly={record.status === 'closed'}
             onSaveExpenses={saveExpenses}
+          />
+        )}
+        {activeTab === 'balances' && (
+          <BalancesTab
+            report={report}
+            members={record.members}
+            settlements={record.settlements}
+            onRecord={recordSettlement}
+            onVoid={undoSettlement}
+            onSelectTab={changeTab}
+          />
+        )}
+        {activeTab === 'report' && (
+          <ReportTab
+            report={report}
+            members={record.members}
+            closed={record.status === 'closed'}
+            onSetClosed={setClosed}
+            onSelectTab={changeTab}
           />
         )}
 
