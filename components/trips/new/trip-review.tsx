@@ -56,7 +56,6 @@ export function TripReview({
         </p>
       </div>
 
-      {/* Hero summary card */}
       <article className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
         {draft.cover && (
           <div className="relative h-44 sm:h-52">
@@ -81,7 +80,6 @@ export function TripReview({
         )}
 
         <div className="flex flex-col divide-y divide-border p-5 sm:p-6">
-          {/* Basics */}
           <div className="flex flex-col gap-3 pb-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="eyebrow text-muted-foreground">The basics</h2>
@@ -132,7 +130,6 @@ export function TripReview({
             )}
           </div>
 
-          {/* Ordered stops & transport modes */}
           <div className="flex flex-col gap-4 py-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="eyebrow text-muted-foreground">
@@ -148,7 +145,7 @@ export function TripReview({
               </button>
             </div>
 
-            <ol className="flex flex-col gap-2">
+            <ol className="flex flex-col gap-3">
               {draft.stops.map((stop, index) => {
                 const segment = draft.segments[index]
                 const modeInfo = segment ? TRAVEL_MODES[segment.mode] : null
@@ -162,9 +159,14 @@ export function TripReview({
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="font-medium text-foreground">{stop.name}</p>
-                        {(stop.stayDuration || stop.notes) && (
-                          <p className="text-xs leading-relaxed text-muted-foreground">
-                            {[stop.stayDuration, stop.notes].filter(Boolean).join(' · ')}
+                        {(stop.arrivalAt || stop.departureAt || stop.stayDuration || stop.notes) && (
+                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                            {[
+                              stop.arrivalAt ? `Arrives ${stop.arrivalAt.replace('T', ' ')}` : '',
+                              stop.departureAt ? `Departs ${stop.departureAt.replace('T', ' ')}` : '',
+                              stop.stayDuration ? `Stay: ${stop.stayDuration}` : '',
+                              stop.notes ?? '',
+                            ].filter(Boolean).join(' · ')}
                           </p>
                         )}
                       </div>
@@ -182,7 +184,6 @@ export function TripReview({
             </ol>
           </div>
 
-          {/* Planned members */}
           <div className="flex flex-col gap-3 pt-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="eyebrow flex items-center gap-1.5 text-muted-foreground">
@@ -231,8 +232,8 @@ export function TripReview({
         <p className="flex items-start gap-2.5 rounded-2xl border border-dashed border-primary/25 bg-secondary/40 px-4 py-3 text-sm leading-relaxed text-secondary-foreground">
           <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            <strong className="font-semibold">Demo Preview.</strong> Creating this trip opens the workspace preview
-            locally — nothing is saved to Firebase yet.
+            <strong className="font-semibold">Demo Preview.</strong> Your trip will be saved only in this browser so
+            you can open its workspace. It will not be shared with other members or stored in Firebase yet.
           </span>
         </p>
       )}
@@ -250,7 +251,7 @@ export function TripReview({
           ) : (
             <Sparkles data-icon="inline-start" aria-hidden="true" />
           )}
-          {submitting ? 'Opening workspace…' : 'Create my trip'}
+          {submitting ? 'Saving trip…' : 'Create my trip'}
         </Button>
       </div>
     </section>

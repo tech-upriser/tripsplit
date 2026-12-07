@@ -1,4 +1,6 @@
 import { siteConfig } from '@/lib/site-config'
+import { saveDemoTrip } from '@/lib/demo/trip-storage'
+import type { DashboardUser } from '@/lib/types/dashboard'
 import type { CreateTripInput } from '@/lib/types/trip'
 
 export type JoinTripResult =
@@ -15,16 +17,7 @@ export type CreateTripResult =
  */
 export interface TripService {
   joinByInviteCode(code: string): Promise<JoinTripResult>
-  createTrip(input: CreateTripInput): Promise<CreateTripResult>
-}
-
-function toDemoSlug(name: string) {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 36)
-  return `demo-${slug || 'new-trip'}`
+  createTrip(input: CreateTripInput, creator: DashboardUser): Promise<CreateTripResult>
 }
 
 const unconfiguredTripService: TripService = {
@@ -34,18 +27,27 @@ const unconfiguredTripService: TripService = {
     message:
       'That code looks right, but joining trips isn’t switched on yet. Nothing was saved — this works once the trip database is connected.',
   }),
-  createTrip: async (input) => {
-    if (siteConfig.demoPreviewMode) {
+  createTrip: async (input, creator) => {
+    if (!siteConfig.demoPreviewMode) {
       return {
-        ok: true,
-        source: 'demo',
-        tripId: toDemoSlug(input.name),
+        ok: false,
+        code: 'not-configured',
+        message: 'Trip creation isn’t connected to the database yet. Nothing was saved.',
       }
     }
-    return {
-      ok: false,
-      code: 'not-configured',
-      message: 'Trip creation isn’t connected to the database yet. Nothing was saved.',
+
+    try {
+      const record = saveDemoTrip(input, creator)
+      return { ok: true, source: 'demo', tripId: record.id }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'unknown',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'The demo trip could not be saved in this browser. Please try again.',
+      }
     }
   },
 }

@@ -35,6 +35,7 @@ export interface TripStop {
   order: number
   arrivalAt?: string
   departureAt?: string
+  stayDuration?: string
   notes?: string
   /** Mode used to travel from this stop to the next one. */
   modeToNext?: TravelMode
