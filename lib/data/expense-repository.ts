@@ -262,13 +262,22 @@ export async function recordTripSettlement(tripId: string, suggestion: Suggested
     })
     if (!result.ok) throw new Error(result.message)
 
-    transaction.set(settlementRef, {
-      ...result.settlement,
+    const settlementDocument: Record<string, unknown> = {
+      id: result.settlement.id,
+      fromMemberId: result.settlement.fromMemberId,
+      toMemberId: result.settlement.toMemberId,
+      amountMinor: result.settlement.amountMinor,
+      currency: result.settlement.currency,
+      date: result.settlement.date,
+      status: result.settlement.status,
       createdBy: user.uid,
       updatedBy: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    })
+    }
+    if (result.settlement.notes) settlementDocument.notes = result.settlement.notes
+
+    transaction.set(settlementRef, settlementDocument)
   })
 }
 
