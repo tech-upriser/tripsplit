@@ -20,7 +20,7 @@ import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
 import { ItineraryTab } from '@/components/trips/workspace/itinerary-tab'
 import { OverviewTab } from '@/components/trips/workspace/overview-tab'
 import { PeopleTab } from '@/components/trips/workspace/people-tab'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { getStoredDemoTrip, updateStoredDemoTrip, type StoredDemoTrip } from '@/lib/demo/trip-storage'
 import type { TripExpense } from '@/lib/types/expense'
 import type { CreateTripInput, TripWorkspaceMember } from '@/lib/types/trip'
@@ -243,7 +243,16 @@ export function TripWorkspaceShell({
   }
 
   function saveMembers(members: TripWorkspaceMember[]) {
-    persist((current) => ({ ...current, members }))
+    persist((current) => ({
+      ...current,
+      members,
+      trip: {
+        ...current.trip,
+        inviteEmails: members
+          .filter((member) => member.status === 'pending-invite')
+          .map((member) => member.email),
+      },
+    }))
   }
 
   function saveExpenses(expenses: TripExpense[]) {
@@ -292,7 +301,11 @@ export function TripWorkspaceShell({
 
         {activeTab === 'overview' && <OverviewTab record={record} onSelectTab={changeTab} />}
         {activeTab === 'itinerary' && <ItineraryTab trip={record.trip} onSaveTrip={saveTrip} />}
-        {activeTab === 'people' && <PeopleTab members={record.members} onSaveMembers={saveMembers} />}
+        {activeTab === 'people' && <PeopleTab
+            members={record.members}
+            lockedMemberIds={record.expenses.flatMap((expense) => expense.splits.map((split) => split.memberId))}
+            onSaveMembers={saveMembers}
+          />}
         {activeTab === 'expenses' && (
           <ExpensesTab
             expenses={record.expenses}

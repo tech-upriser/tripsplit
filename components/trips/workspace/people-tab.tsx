@@ -15,9 +15,11 @@ function displayNameFromEmail(email: string) {
 
 export function PeopleTab({
   members,
+  lockedMemberIds = [],
   onSaveMembers,
 }: {
   members: TripWorkspaceMember[]
+  lockedMemberIds?: string[]
   onSaveMembers: (members: TripWorkspaceMember[]) => void
 }) {
   const [email, setEmail] = useState('')
@@ -88,7 +90,15 @@ export function PeopleTab({
                 </p>
               </div>
               {member.status === 'pending-invite' && (
-                <Button type="button" size="icon-sm" variant="ghost" onClick={() => removeInvite(member.id)} aria-label={`Remove ${member.email} from invite list`}>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={lockedMemberIds.includes(member.id)}
+                  title={lockedMemberIds.includes(member.id) ? 'This person is included in a saved expense split.' : 'Remove invite'}
+                  onClick={() => removeInvite(member.id)}
+                  aria-label={`Remove ${member.email} from invite list`}
+                >
                   <Trash2 aria-hidden="true" />
                 </Button>
               )}
