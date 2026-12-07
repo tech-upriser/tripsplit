@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { isIsoDate } from '@/lib/trips/balances'
-import { getEligibleExpenseMemberIds, isMemberEligibleForExpense } from '@/lib/trips/membership'
+import { getEligibleExpenseMemberIds } from '@/lib/trips/membership'
 import {
   currencyFractionDigits,
   exactSplitsMatchTotal,
@@ -215,7 +215,7 @@ export function ExpensesTab({
     const now = new Date().toISOString()
     const existing = editingId ? expenses.find((expense) => expense.id === editingId) : undefined
     const nextExpense: TripExpense = {
-      id: existing?.id ?? `expense-${Date.now().toString(36)}`,
+      id: existing?.id ?? `expense-${crypto.randomUUID()}`,
       title: normalizedTitle,
       amountMinor,
       currency,
