@@ -2,23 +2,52 @@ import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions 
 import { getAuth, type Auth } from 'firebase/auth'
 import { getFirestore, type Firestore } from 'firebase/firestore'
 
-function readFirebaseConfig(): FirebaseOptions | null {
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY
-  const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
-  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
-  const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID
+const REQUIRED_FIREBASE_ENV = [
+  'NEXT_PUBLIC_FIREBASE_API_KEY',
+  'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
+  'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+  'NEXT_PUBLIC_FIREBASE_APP_ID',
+] as const
 
-  // These core values are enough for Authentication. Storage and messaging
-  // can be configured later when those Firebase products are introduced.
-  if (!apiKey || !authDomain || !projectId || !appId) return null
+function readFirebaseEnvValues() {
+  return {
+    NEXT_PUBLIC_FIREBASE_API_KEY: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+    NEXT_PUBLIC_FIREBASE_APP_ID: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+    NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+    NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  }
+}
+
+export function getMissingFirebaseEnvVars(): string[] {
+  const values = readFirebaseEnvValues()
+  return REQUIRED_FIREBASE_ENV.filter((key) => !values[key]?.trim())
+}
+
+let loggedMissingEnvWarning = false
+
+function readFirebaseConfig(): FirebaseOptions | null {
+  const values = readFirebaseEnvValues()
+  const missing = getMissingFirebaseEnvVars()
+
+  if (missing.length > 0) {
+    if (typeof window !== 'undefined' && !loggedMissingEnvWarning && process.env.NODE_ENV !== 'test') {
+      loggedMissingEnvWarning = true
+      console.warn(
+        `TripSplit Firebase configuration is incomplete. Missing environment variables: ${missing.join(', ')}.`,
+      )
+    }
+    return null
+  }
 
   return {
-    apiKey,
-    authDomain,
-    projectId,
-    appId,
-    storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || undefined,
-    messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || undefined,
+    apiKey: values.NEXT_PUBLIC_FIREBASE_API_KEY!,
+    authDomain: values.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN!,
+    projectId: values.NEXT_PUBLIC_FIREBASE_PROJECT_ID!,
+    appId: values.NEXT_PUBLIC_FIREBASE_APP_ID!,
+    storageBucket: values.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || undefined,
+    messagingSenderId: values.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || undefined,
   }
 }
 
@@ -44,12 +73,9 @@ export function getFirebaseAuth(): Auth | null {
   const app = getFirebaseApp()
   if (!app) return null
 
-  // Firebase Auth restores a browser-persistent session after refresh.
-  // This function is called by the client-side auth provider and form actions.
   firebaseAuth = getAuth(app)
   return firebaseAuth
 }
-
 
 /** Returns the configured Cloud Firestore database, or null before setup. */
 export function getFirestoreDb(): Firestore | null {

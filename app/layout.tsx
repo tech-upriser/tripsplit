@@ -22,8 +22,12 @@ export const metadata: Metadata = {
   title: 'TripSplit — Plan group trips and settle expenses fairly',
   description:
     'Plan multi-stop group trips, track shared expenses as you travel and settle everything fairly with simplified payments. Built for friends who travel together.',
-  generator: 'v0.app',
   applicationName: 'TripSplit',
+  openGraph: {
+    title: 'TripSplit — Plan group trips and settle expenses fairly',
+    description:
+      'Plan multi-stop group trips, track shared expenses as you travel and settle everything fairly with simplified payments.',
+  },
   icons: {
     icon: '/icon.svg',
     apple: '/apple-icon.png',

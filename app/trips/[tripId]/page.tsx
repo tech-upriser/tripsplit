@@ -18,7 +18,7 @@ export default async function TripWorkspacePage({
   const [{ tripId }, { tab }] = await Promise.all([params, searchParams])
 
   if (!tripId.startsWith('demo-')) {
-    return <LiveTripWorkspace tripId={tripId} />
+    return <LiveTripWorkspace tripId={tripId} initialTab={tab} />
   }
 
   return <TripWorkspaceShell tripId={tripId} initialTab={tab} />

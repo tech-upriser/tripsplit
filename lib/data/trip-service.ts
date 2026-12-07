@@ -2,6 +2,7 @@ import {
   arrayUnion,
   collection,
   doc,
+  getDoc,
   increment,
   runTransaction,
   serverTimestamp,
@@ -62,7 +63,7 @@ const tripServiceImplementation: TripService = {
       return {
         ok: false,
         code: 'not-configured',
-        message: 'Sign in and configure Firebase before generating a trip invitation.',
+        message: 'Sign in to generate a trip invitation.',
       }
     }
 
@@ -123,7 +124,7 @@ const tripServiceImplementation: TripService = {
         return {
           ok: false,
           code: 'permission-denied',
-          message: 'Firestore denied invitation creation. Deploy the latest firestore.rules file and try again.',
+          message: 'You do not have permission to create an invitation for this trip.',
         }
       }
       return {
@@ -155,7 +156,7 @@ const tripServiceImplementation: TripService = {
       return {
         ok: false,
         code: 'not-configured',
-        message: 'Cloud Firestore is not configured in this browser.',
+        message: 'Trip lookup is temporarily unavailable. Please try again in a moment.',
       }
     }
 
@@ -183,18 +184,11 @@ const tripServiceImplementation: TripService = {
 
         const tripRef = doc(db, 'trips', tripId)
         const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
-        const [tripSnapshot, memberSnapshot] = await Promise.all([
-          transaction.get(tripRef),
+        const userProfileRef = doc(db, 'users', user.uid)
+        const [memberSnapshot, userProfileSnapshot] = await Promise.all([
           transaction.get(memberRef),
+          transaction.get(userProfileRef),
         ])
-
-        if (!tripSnapshot.exists() || tripSnapshot.data().status !== 'active') {
-          return {
-            ok: false as const,
-            code: 'not-found' as const,
-            message: 'This trip is no longer available to join.',
-          }
-        }
 
         if (memberSnapshot.exists()) {
           return {
@@ -204,15 +198,18 @@ const tripServiceImplementation: TripService = {
           }
         }
 
+        const profileData = userProfileSnapshot.exists() ? userProfileSnapshot.data() : null
         const displayName =
+          (typeof profileData?.displayName === 'string' && profileData.displayName.trim()) ||
           user.displayName?.trim() ||
-          user.email?.split('@')[0]?.replace(/[._-]+/g, ' ') ||
           'TripSplit traveller'
+        const tripSplitId =
+          typeof profileData?.tripSplitId === 'string' ? profileData.tripSplitId : ''
 
         transaction.set(memberRef, {
           userId: user.uid,
           name: displayName,
-          email: user.email?.trim().toLowerCase() ?? '',
+          tripSplitId,
           role: 'member',
           status: 'joined',
           joinedAt: serverTimestamp(),
@@ -232,7 +229,7 @@ const tripServiceImplementation: TripService = {
         return {
           ok: false,
           code: 'permission-denied',
-          message: 'Firestore denied this join request. Deploy the latest firestore.rules file and try again.',
+          message: 'This trip is closed or no longer accepting this invite code.',
         }
       }
       if (code === 'unauthenticated') {
@@ -270,7 +267,7 @@ const tripServiceImplementation: TripService = {
         return {
           ok: false,
           code: 'unknown',
-          message: error instanceof Error ? error.message : 'The demo trip could not be saved in this browser.',
+          message: error instanceof Error ? error.message : 'Your trip could not be saved right now.',
         }
       }
     }
@@ -288,11 +285,19 @@ const tripServiceImplementation: TripService = {
       return {
         ok: false,
         code: 'not-configured',
-        message: 'Cloud Firestore is not configured. Check your Firebase web app settings.',
+        message: 'Trip creation is temporarily unavailable. Please try again in a moment.',
       }
     }
 
     try {
+      const profileSnap = await getDoc(doc(db, 'users', signedInUser.uid)).catch(() => null)
+      const profileData = profileSnap?.exists() ? profileSnap.data() : null
+      const creatorName =
+        (typeof profileData?.displayName === 'string' && profileData.displayName.trim()) ||
+        creator.displayName
+      const creatorTripSplitId =
+        typeof profileData?.tripSplitId === 'string' ? profileData.tripSplitId : ''
+
       const tripRef = doc(collection(db, 'trips'))
       const memberRef = doc(db, 'trips', tripRef.id, 'members', signedInUser.uid)
       const orderedStops = [...input.stops].sort((a, b) => a.order - b.order)
@@ -311,12 +316,11 @@ const tripServiceImplementation: TripService = {
         description: input.description ?? '',
         cover: input.cover ?? null,
         route,
-        plannedInviteEmails: input.inviteEmails,
+        plannedInviteEmails: [],
         inviteCode,
         memberIds: [signedInUser.uid],
         createdBy: signedInUser.uid,
-        createdByName: creator.displayName,
-        createdByEmail: signedInUser.email ?? creator.email,
+        createdByName: creatorName,
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
@@ -326,8 +330,8 @@ const tripServiceImplementation: TripService = {
 
       batch.set(memberRef, {
         userId: signedInUser.uid,
-        name: creator.displayName,
-        email: signedInUser.email ?? creator.email,
+        name: creatorName,
+        tripSplitId: creatorTripSplitId,
         role: 'admin',
         status: 'joined',
         joinedAt: serverTimestamp(),
@@ -363,7 +367,7 @@ const tripServiceImplementation: TripService = {
         return {
           ok: false,
           code: 'permission-denied',
-          message: 'Firestore denied this trip creation. Deploy the latest firestore.rules file and try again.',
+          message: 'You do not have permission to create this trip. Try signing in again.',
         }
       }
       if (code === 'unauthenticated') {

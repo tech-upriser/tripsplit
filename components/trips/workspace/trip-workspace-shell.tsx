@@ -97,10 +97,10 @@ function WorkspaceMissing() {
       </div>
       <p className="eyebrow text-coral-ink">Trip workspace</p>
       <h1 className="max-w-md font-serif text-3xl font-semibold text-primary">
-        We couldn’t find this trip in this browser.
+        We couldn’t find this trip.
       </h1>
       <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-        Demo trips are saved locally to the browser where they were created. Open the same browser and device, or create another trip preview.
+        This trip may have been removed or created on another device. Return to your journeys to open another trip or start a new one.
       </p>
       <Link href="/trips" className={buttonVariants({ size: 'touch' })}>
         <ArrowLeft data-icon="inline-start" aria-hidden="true" />
@@ -243,15 +243,15 @@ export function TripWorkspaceShell({
   function changeTab(tab: TripWorkspaceTab) {
     setActiveTab(tab)
     setFeedback('')
-    const query = tab === 'overview' ? 'preview=demo' : `preview=demo&tab=${tab}`
-    router.push(`/trips/${encodeURIComponent(tripId)}?${query}`, { scroll: false })
+    const query = tab === 'overview' ? '' : `?tab=${tab}`
+    router.push(`/trips/${encodeURIComponent(tripId)}${query}`, { scroll: false })
   }
 
   function persist(update: (current: StoredDemoTrip) => StoredDemoTrip) {
     try {
       const updated = updateStoredDemoTrip(tripId, update)
       setRecord(updated)
-      setFeedback('Saved in this browser.')
+      setFeedback('Changes saved.')
       return updated
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'This change could not be saved.')
@@ -271,7 +271,8 @@ export function TripWorkspaceShell({
         ...current.trip,
         inviteEmails: members
           .filter((member) => member.status === 'pending-invite')
-          .map((member) => member.email),
+          .map((member) => member.email)
+          .filter((email): email is string => Boolean(email)),
       },
     }))
   }
@@ -327,15 +328,16 @@ export function TripWorkspaceShell({
     <div className="min-h-dvh bg-background pb-12">
       <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5 md:px-8">
-          <Link href="/home?preview=trips" aria-label="Back to TripSplit home" className="shrink-0">
+          <Link href="/home" aria-label="Back to TripSplit home" className="shrink-0">
             <Logo />
           </Link>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-secondary/70 px-3 py-1 text-xs font-medium text-secondary-foreground">
-              <span className="size-1.5 rounded-full bg-coral" aria-hidden="true" />
-              Demo workspace
-            </span>
-          </div>
+          <Link
+            href="/trips"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            All journeys
+          </Link>
         </div>
       </header>
 

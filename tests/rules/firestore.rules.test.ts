@@ -1,0 +1,1007 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing'
+import {
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest'
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const rulesSource = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8')
+
+const PROJECT_ID = 'tripsplit-rules-test'
+const TRIP_ID = 'trip-rajasthan'
+const CLOSED_TRIP_ID = 'trip-closed'
+const INVITE_CODE = 'RJ24XQ'
+const CLOSED_INVITE_CODE = 'CL99ZZ'
+
+const ADMIN_UID = 'uid-admin'
+const MEMBER_UID = 'uid-member'
+const MEMBER2_UID = 'uid-member-2'
+const FORMER_UID = 'uid-former'
+const PENDING_UID = 'uid-pending'
+const OUTSIDER_UID = 'uid-outsider'
+const NEW_JOINER_UID = 'uid-new-joiner'
+
+let testEnv: RulesTestEnvironment
+
+function parseEmulatorHost() {
+  const raw = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080'
+  const lastColon = raw.lastIndexOf(':')
+  const host = raw.slice(0, lastColon) || '127.0.0.1'
+  const port = Number(raw.slice(lastColon + 1)) || 8080
+  return { host, port }
+}
+
+async function seedBaseFixtures() {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore()
+    const createdAt = Timestamp.fromDate(new Date('2026-12-01T08:00:00.000Z'))
+
+    await setDoc(doc(db, 'trips', TRIP_ID), {
+      name: 'Rajasthan Roadtrip',
+      origin: 'Jaipur',
+      destination: 'Udaipur',
+      startDate: '2026-12-01',
+      endDate: '2026-12-07',
+      baseCurrency: 'INR',
+      description: 'Winter desert circuit',
+      cover: null,
+      route: ['Jaipur', 'Jodhpur', 'Udaipur'],
+      plannedInviteEmails: ['pending@example.com'],
+      inviteCode: INVITE_CODE,
+      memberIds: [ADMIN_UID, MEMBER_UID, MEMBER2_UID, FORMER_UID],
+      createdBy: ADMIN_UID,
+      createdByName: 'Aman Verma',
+      createdByEmail: 'aman@example.com',
+      status: 'active',
+      itineraryStatus: 'draft',
+      memberCount: 3,
+      createdAt,
+      updatedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'inviteCodes', INVITE_CODE), {
+      tripId: TRIP_ID,
+      createdBy: ADMIN_UID,
+      createdAt,
+      status: 'active',
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'members', ADMIN_UID), {
+      userId: ADMIN_UID,
+      name: 'Aman Verma',
+      email: 'aman@example.com',
+      role: 'admin',
+      status: 'joined',
+      joinedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'members', MEMBER_UID), {
+      userId: MEMBER_UID,
+      name: 'Riya Sen',
+      email: 'riya@example.com',
+      role: 'member',
+      status: 'joined',
+      joinedAt: createdAt,
+      inviteCode: INVITE_CODE,
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'members', MEMBER2_UID), {
+      userId: MEMBER2_UID,
+      name: 'Kabir Nair',
+      email: 'kabir@example.com',
+      role: 'member',
+      status: 'joined',
+      joinedAt: createdAt,
+      inviteCode: INVITE_CODE,
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'members', FORMER_UID), {
+      userId: FORMER_UID,
+      name: 'Neha Joshi',
+      email: 'neha@example.com',
+      role: 'member',
+      status: 'left',
+      joinedAt: createdAt,
+      leftAt: Timestamp.fromDate(new Date('2026-12-03T12:00:00.000Z')),
+      updatedAt: Timestamp.fromDate(new Date('2026-12-03T12:00:00.000Z')),
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'members', PENDING_UID), {
+      userId: PENDING_UID,
+      name: 'Pending Guest',
+      email: 'pending@example.com',
+      role: 'member',
+      status: 'pending-invite',
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-seed'), {
+      id: 'exp-seed',
+      title: 'Hotel booking',
+      amountMinor: 600_000,
+      currency: 'INR',
+      category: 'stay',
+      paidByMemberId: MEMBER_UID,
+      date: '2026-12-02',
+      incurredAt: Timestamp.fromDate(new Date('2026-12-02T12:00:00.000Z')),
+      splitType: 'equal',
+      splits: [
+        { memberId: ADMIN_UID, amountMinor: 300_000 },
+        { memberId: MEMBER_UID, amountMinor: 300_000 },
+      ],
+      participantIds: [ADMIN_UID, MEMBER_UID],
+      includedMemberIdsOverride: [],
+      notes: 'Paid at check-in',
+      createdBy: MEMBER_UID,
+      createdAt,
+      updatedBy: MEMBER_UID,
+      updatedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'trips', TRIP_ID, 'settlements', 'set-seed'), {
+      id: 'set-seed',
+      fromMemberId: ADMIN_UID,
+      toMemberId: MEMBER_UID,
+      amountMinor: 150_000,
+      currency: 'INR',
+      date: '2026-12-03',
+      status: 'recorded',
+      createdBy: MEMBER_UID,
+      updatedBy: MEMBER_UID,
+      createdAt,
+      updatedAt: createdAt,
+    })
+
+    // Closed trip for immutability tests
+    await setDoc(doc(db, 'trips', CLOSED_TRIP_ID), {
+      name: 'Completed Goa Trip',
+      origin: 'Mumbai',
+      destination: 'Goa',
+      startDate: '2026-10-01',
+      endDate: '2026-10-04',
+      baseCurrency: 'INR',
+      description: '',
+      cover: null,
+      route: ['Mumbai', 'Goa'],
+      plannedInviteEmails: [],
+      inviteCode: CLOSED_INVITE_CODE,
+      memberIds: [ADMIN_UID, MEMBER_UID],
+      createdBy: ADMIN_UID,
+      createdByName: 'Aman Verma',
+      createdByEmail: 'aman@example.com',
+      status: 'closed',
+      itineraryStatus: 'final',
+      memberCount: 2,
+      createdAt,
+      updatedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'inviteCodes', CLOSED_INVITE_CODE), {
+      tripId: CLOSED_TRIP_ID,
+      createdBy: ADMIN_UID,
+      createdAt,
+      status: 'active',
+    })
+
+    await setDoc(doc(db, 'trips', CLOSED_TRIP_ID, 'members', ADMIN_UID), {
+      userId: ADMIN_UID,
+      name: 'Aman Verma',
+      email: 'aman@example.com',
+      role: 'admin',
+      status: 'joined',
+      joinedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'trips', CLOSED_TRIP_ID, 'members', MEMBER_UID), {
+      userId: MEMBER_UID,
+      name: 'Riya Sen',
+      email: 'riya@example.com',
+      role: 'member',
+      status: 'joined',
+      joinedAt: createdAt,
+      inviteCode: CLOSED_INVITE_CODE,
+    })
+  })
+}
+
+function validExpensePayload(expenseId: string, actorUid: string, overrides: string[] = []) {
+  return {
+    id: expenseId,
+    title: 'Dinner in Udaipur',
+    amountMinor: 240_000,
+    currency: 'INR',
+    category: 'food',
+    paidByMemberId: actorUid,
+    date: '2026-12-03',
+    incurredAt: Timestamp.fromDate(new Date('2026-12-03T19:00:00.000Z')),
+    splitType: 'equal',
+    splits: [
+      { memberId: ADMIN_UID, amountMinor: 120_000 },
+      { memberId: MEMBER_UID, amountMinor: 120_000 },
+    ],
+    participantIds: [ADMIN_UID, MEMBER_UID],
+    includedMemberIdsOverride: overrides,
+    notes: '',
+    createdBy: actorUid,
+    createdAt: serverTimestamp(),
+    updatedBy: actorUid,
+    updatedAt: serverTimestamp(),
+  }
+}
+
+function validSettlementPayload(settlementId: string, actorUid: string) {
+  return {
+    id: settlementId,
+    fromMemberId: ADMIN_UID,
+    toMemberId: MEMBER_UID,
+    amountMinor: 100_000,
+    currency: 'INR',
+    date: '2026-12-04',
+    status: 'recorded',
+    createdBy: actorUid,
+    updatedBy: actorUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+}
+
+describe('TripSplit Firestore security rules', () => {
+  beforeAll(async () => {
+    const { host, port } = parseEmulatorHost()
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        host,
+        port,
+        rules: rulesSource,
+      },
+    })
+  })
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore()
+    await seedBaseFixtures()
+  })
+
+  afterEach(async () => {
+    await testEnv.clearFirestore()
+  })
+
+  afterAll(async () => {
+    await testEnv.cleanup()
+  })
+
+  describe('Authentication and trip access', () => {
+    it('blocks unauthenticated users from reading private trip data', async () => {
+      const db = testEnv.unauthenticatedContext().firestore()
+      await assertFails(getDoc(doc(db, 'trips', TRIP_ID)))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'expenses')))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'settlements')))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'members')))
+    })
+
+    it('allows the trip admin and active members to read their trip and subcollections', async () => {
+      for (const uid of [ADMIN_UID, MEMBER_UID]) {
+        const db = testEnv.authenticatedContext(uid).firestore()
+        await assertSucceeds(getDoc(doc(db, 'trips', TRIP_ID)))
+        await assertSucceeds(getDocs(collection(db, 'trips', TRIP_ID, 'members')))
+        await assertSucceeds(getDocs(collection(db, 'trips', TRIP_ID, 'expenses')))
+        await assertSucceeds(getDocs(collection(db, 'trips', TRIP_ID, 'settlements')))
+      }
+    })
+
+    it('prevents non-members from reading another group private trip even when an active invite exists', async () => {
+      const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      await assertFails(getDoc(doc(db, 'trips', TRIP_ID)))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'members')))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'expenses')))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'settlements')))
+    })
+
+    it('allows former members to read historical data but denies new writes', async () => {
+      const db = testEnv.authenticatedContext(FORMER_UID).firestore()
+      await assertSucceeds(getDoc(doc(db, 'trips', TRIP_ID)))
+      await assertSucceeds(getDocs(collection(db, 'trips', TRIP_ID, 'expenses')))
+      await assertSucceeds(getDocs(collection(db, 'trips', TRIP_ID, 'settlements')))
+
+      const batch = writeBatch(db)
+      batch.set(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-former'), validExpensePayload('exp-former', FORMER_UID))
+      batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(batch.commit())
+    })
+
+    it('prevents pending invitees from reading private subcollections or creating expenses and settlements', async () => {
+      const db = testEnv.authenticatedContext(PENDING_UID).firestore()
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'expenses')))
+      await assertFails(getDocs(collection(db, 'trips', TRIP_ID, 'settlements')))
+
+      const expBatch = writeBatch(db)
+      expBatch.set(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-pending'), validExpensePayload('exp-pending', PENDING_UID))
+      expBatch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(expBatch.commit())
+
+      const setBatch = writeBatch(db)
+      setBatch.set(doc(db, 'trips', TRIP_ID, 'settlements', 'set-pending'), validSettlementPayload('set-pending', PENDING_UID))
+      setBatch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(setBatch.commit())
+    })
+  })
+
+  describe('Expense permissions', () => {
+    it('allows an active member to create a valid expense with atomic trip version update', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const batch = writeBatch(db)
+      batch.set(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-valid'), validExpensePayload('exp-valid', MEMBER_UID))
+      batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(batch.commit())
+    })
+
+    it('rejects expense writes that omit the atomic trip version update', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(
+        setDoc(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-no-bump'), validExpensePayload('exp-no-bump', MEMBER_UID)),
+      )
+      await assertFails(
+        updateDoc(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-seed'), {
+          title: 'Sneaky edit without version bump',
+          updatedBy: MEMBER_UID,
+          updatedAt: serverTimestamp(),
+        }),
+      )
+      await assertFails(deleteDoc(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-seed')))
+    })
+
+    it('rejects invalid expense documents', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+
+      const badCases = [
+        { ...validExpensePayload('exp-bad-1', MEMBER_UID), amountMinor: 0 },
+        { ...validExpensePayload('exp-bad-2', MEMBER_UID), currency: 'USD' },
+        { ...validExpensePayload('exp-bad-3', MEMBER_UID), title: '' },
+        { ...validExpensePayload('exp-bad-4', MEMBER_UID), date: 'not-a-date' },
+        { ...validExpensePayload('exp-bad-5', MEMBER_UID), paidByMemberId: OUTSIDER_UID },
+      ]
+
+      for (const payload of badCases) {
+        const batch = writeBatch(db)
+        batch.set(doc(db, 'trips', TRIP_ID, 'expenses', payload.id), payload)
+        batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+        await assertFails(batch.commit())
+      }
+    })
+
+    it('allows only the expense creator or trip admin to edit or delete an expense', async () => {
+      // Another ordinary member cannot edit or delete MEMBER_UID's expense
+      const otherDb = testEnv.authenticatedContext(MEMBER2_UID).firestore()
+      const badEdit = writeBatch(otherDb)
+      badEdit.update(doc(otherDb, 'trips', TRIP_ID, 'expenses', 'exp-seed'), {
+        title: 'Unauthorized edit',
+        updatedBy: MEMBER2_UID,
+        updatedAt: serverTimestamp(),
+      })
+      badEdit.update(doc(otherDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(badEdit.commit())
+
+      const badDelete = writeBatch(otherDb)
+      badDelete.delete(doc(otherDb, 'trips', TRIP_ID, 'expenses', 'exp-seed'))
+      badDelete.update(doc(otherDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(badDelete.commit())
+
+      // Creator can edit
+      const creatorDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const okEdit = writeBatch(creatorDb)
+      okEdit.update(doc(creatorDb, 'trips', TRIP_ID, 'expenses', 'exp-seed'), {
+        title: 'Hotel booking (updated)',
+        updatedBy: MEMBER_UID,
+        updatedAt: serverTimestamp(),
+      })
+      okEdit.update(doc(creatorDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(okEdit.commit())
+
+      // Admin can delete
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const okDelete = writeBatch(adminDb)
+      okDelete.delete(doc(adminDb, 'trips', TRIP_ID, 'expenses', 'exp-seed'))
+      okDelete.update(doc(adminDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(okDelete.commit())
+    })
+
+    it('prevents non-admins from setting or changing admin-only participant overrides', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const nonAdminCreate = writeBatch(memberDb)
+      nonAdminCreate.set(
+        doc(memberDb, 'trips', TRIP_ID, 'expenses', 'exp-override'),
+        validExpensePayload('exp-override', MEMBER_UID, [MEMBER_UID]),
+      )
+      nonAdminCreate.update(doc(memberDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(nonAdminCreate.commit())
+
+      const nonAdminUpdate = writeBatch(memberDb)
+      nonAdminUpdate.update(doc(memberDb, 'trips', TRIP_ID, 'expenses', 'exp-seed'), {
+        includedMemberIdsOverride: [ADMIN_UID],
+        updatedBy: MEMBER_UID,
+        updatedAt: serverTimestamp(),
+      })
+      nonAdminUpdate.update(doc(memberDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(nonAdminUpdate.commit())
+
+      // Admin succeeds
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const adminCreate = writeBatch(adminDb)
+      adminCreate.set(
+        doc(adminDb, 'trips', TRIP_ID, 'expenses', 'exp-admin-override'),
+        validExpensePayload('exp-admin-override', ADMIN_UID, [MEMBER_UID]),
+      )
+      adminCreate.update(doc(adminDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(adminCreate.commit())
+    })
+
+    it('rejects expense mutations on closed trips', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const batch = writeBatch(adminDb)
+      batch.set(
+        doc(adminDb, 'trips', CLOSED_TRIP_ID, 'expenses', 'exp-closed'),
+        validExpensePayload('exp-closed', ADMIN_UID),
+      )
+      batch.update(doc(adminDb, 'trips', CLOSED_TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(batch.commit())
+    })
+  })
+
+  describe('Settlement permissions', () => {
+    it('accepts valid settlement writes with atomic trip version update', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const batch = writeBatch(db)
+      batch.set(
+        doc(db, 'trips', TRIP_ID, 'settlements', 'set-valid'),
+        validSettlementPayload('set-valid', MEMBER_UID),
+      )
+      batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(batch.commit())
+    })
+
+    it('rejects settlement create and void writes without atomic trip version update', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(
+        setDoc(doc(db, 'trips', TRIP_ID, 'settlements', 'set-no-bump'), validSettlementPayload('set-no-bump', MEMBER_UID)),
+      )
+      await assertFails(
+        updateDoc(doc(db, 'trips', TRIP_ID, 'settlements', 'set-seed'), {
+          status: 'voided',
+          voidedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedBy: MEMBER_UID,
+        }),
+      )
+    })
+
+    it('rejects settlement creation by non-members and former members', async () => {
+      for (const uid of [OUTSIDER_UID, FORMER_UID]) {
+        const db = testEnv.authenticatedContext(uid).firestore()
+        const batch = writeBatch(db)
+        batch.set(
+          doc(db, 'trips', TRIP_ID, 'settlements', `set-${uid}`),
+          validSettlementPayload(`set-${uid}`, uid),
+        )
+        batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+        await assertFails(batch.commit())
+      }
+    })
+
+    it('allows only the settlement creator or admin to void a settlement', async () => {
+      // Unrelated member fails
+      const otherDb = testEnv.authenticatedContext(MEMBER2_UID).firestore()
+      const badVoid = writeBatch(otherDb)
+      badVoid.update(doc(otherDb, 'trips', TRIP_ID, 'settlements', 'set-seed'), {
+        status: 'voided',
+        voidedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: MEMBER2_UID,
+      })
+      badVoid.update(doc(otherDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(badVoid.commit())
+
+      // Admin succeeds
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const okVoid = writeBatch(adminDb)
+      okVoid.update(doc(adminDb, 'trips', TRIP_ID, 'settlements', 'set-seed'), {
+        status: 'voided',
+        voidedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: ADMIN_UID,
+      })
+      okVoid.update(doc(adminDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertSucceeds(okVoid.commit())
+    })
+
+    it('rejects invalid settlement changes and settlement deletion', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+
+      // Self-transfer rejected
+      const selfBatch = writeBatch(db)
+      selfBatch.set(doc(db, 'trips', TRIP_ID, 'settlements', 'set-self'), {
+        ...validSettlementPayload('set-self', MEMBER_UID),
+        fromMemberId: MEMBER_UID,
+        toMemberId: MEMBER_UID,
+      })
+      selfBatch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(selfBatch.commit())
+
+      // Mutating amountMinor on existing settlement rejected
+      const mutateBatch = writeBatch(db)
+      mutateBatch.update(doc(db, 'trips', TRIP_ID, 'settlements', 'set-seed'), {
+        amountMinor: 999_999,
+        updatedAt: serverTimestamp(),
+        updatedBy: MEMBER_UID,
+      })
+      mutateBatch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(mutateBatch.commit())
+
+      // Deleting settlement rejected
+      await assertFails(deleteDoc(doc(db, 'trips', TRIP_ID, 'settlements', 'set-seed')))
+    })
+  })
+
+  describe('Invite permissions', () => {
+    it('allows retrieving a specific active invite code but blocks enumerating inviteCodes', async () => {
+      const db = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      await assertSucceeds(getDoc(doc(db, 'inviteCodes', INVITE_CODE)))
+      await assertFails(getDocs(collection(db, 'inviteCodes')))
+    })
+
+    it('blocks unauthorized users from creating or modifying invite records', async () => {
+      const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      await assertFails(
+        setDoc(doc(db, 'inviteCodes', 'HACK99'), {
+          tripId: TRIP_ID,
+          createdBy: OUTSIDER_UID,
+          createdAt: serverTimestamp(),
+          status: 'active',
+        }),
+      )
+      await assertFails(updateDoc(doc(db, 'inviteCodes', INVITE_CODE), { status: 'revoked' }))
+      await assertFails(deleteDoc(doc(db, 'inviteCodes', INVITE_CODE)))
+    })
+
+    it('allows joining once via valid invite code and rejects duplicate join attempts', async () => {
+      const db = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+
+      const joinBatch = writeBatch(db)
+      joinBatch.set(doc(db, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        email: 'meera@example.com',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: INVITE_CODE,
+      })
+      joinBatch.update(doc(db, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(joinBatch.commit())
+
+      // Attempting to join again fails
+      const dupBatch = writeBatch(db)
+      dupBatch.set(doc(db, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        email: 'meera@example.com',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: INVITE_CODE,
+      })
+      dupBatch.update(doc(db, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(dupBatch.commit())
+    })
+  })
+
+  describe('Membership permissions', () => {
+    it('prevents users from modifying another member status', async () => {
+      const db = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const batch = writeBatch(db)
+      batch.update(doc(db, 'trips', TRIP_ID, 'members', MEMBER2_UID), {
+        status: 'left',
+        leftAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      batch.update(doc(db, 'trips', TRIP_ID), {
+        memberCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(batch.commit())
+    })
+
+    it('prevents regular members from granting themselves admin privileges', async () => {
+      const joinerDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      const joinAsAdmin = writeBatch(joinerDb)
+      joinAsAdmin.set(doc(joinerDb, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Attacker',
+        email: 'attacker@example.com',
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: INVITE_CODE,
+      })
+      joinAsAdmin.update(doc(joinerDb, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(joinAsAdmin.commit())
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(
+        updateDoc(doc(memberDb, 'trips', TRIP_ID, 'members', MEMBER_UID), {
+          role: 'admin',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+    })
+
+    it('allows an active regular member to leave once and prevents former members from decrementing memberCount again', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const leaveBatch = writeBatch(memberDb)
+      leaveBatch.update(doc(memberDb, 'trips', TRIP_ID, 'members', MEMBER_UID), {
+        status: 'left',
+        leftAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      leaveBatch.update(doc(memberDb, 'trips', TRIP_ID), {
+        memberCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(leaveBatch.commit())
+
+      // Former member cannot decrement memberCount a second time
+      await assertFails(
+        updateDoc(doc(memberDb, 'trips', TRIP_ID), {
+          memberCount: increment(-1),
+          updatedAt: serverTimestamp(),
+        }),
+      )
+
+      // Trip admin cannot leave via self-update
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const adminLeave = writeBatch(adminDb)
+      adminLeave.update(doc(adminDb, 'trips', TRIP_ID, 'members', ADMIN_UID), {
+        status: 'left',
+        leftAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      adminLeave.update(doc(adminDb, 'trips', TRIP_ID), {
+        memberCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(adminLeave.commit())
+    })
+  })
+
+  describe('Public profiles and privacy boundaries', () => {
+    it('creates private users/{uid} and publicProfiles/{handle} atomically without leaking emails and blocks list/enumeration', async () => {
+      const shreyaDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      const handle = 'shreya_4k8p'
+
+      const signupBatch = writeBatch(shreyaDb)
+      signupBatch.set(doc(shreyaDb, 'users', NEW_JOINER_UID), {
+        uid: NEW_JOINER_UID,
+        displayName: 'Shreya Kapoor',
+        email: 'shreya@private.example',
+        photoURL: null,
+        handle,
+        tripSplitId: `@${handle}`,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
+      })
+      signupBatch.set(doc(shreyaDb, 'publicProfiles', handle), {
+        uid: NEW_JOINER_UID,
+        handle,
+        tripSplitId: `@${handle}`,
+        displayName: 'Shreya Kapoor',
+        photoURL: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(signupBatch.commit())
+
+      // Signed-in users can perform exact lookup on publicProfiles/{handle}
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      await assertSucceeds(getDoc(doc(adminDb, 'publicProfiles', handle)))
+
+      // Listing/enumerating publicProfiles is strictly blocked
+      await assertFails(getDocs(collection(adminDb, 'publicProfiles')))
+
+      // Private user document remains inaccessible to other users
+      await assertFails(getDoc(doc(adminDb, 'users', NEW_JOINER_UID)))
+
+      // Another user cannot claim the same handle
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      const hijackBatch = writeBatch(outsiderDb)
+      hijackBatch.set(doc(outsiderDb, 'users', OUTSIDER_UID), {
+        uid: OUTSIDER_UID,
+        displayName: 'Impostor',
+        email: 'impostor@example.com',
+        photoURL: null,
+        handle,
+        tripSplitId: `@${handle}`,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
+      })
+      hijackBatch.set(doc(outsiderDb, 'publicProfiles', handle), {
+        uid: OUTSIDER_UID,
+        handle,
+        tripSplitId: `@${handle}`,
+        displayName: 'Impostor',
+        photoURL: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(hijackBatch.commit())
+
+      // Owner can update displayName, but cannot mutate handle or add email to publicProfiles
+      await assertSucceeds(
+        updateDoc(doc(shreyaDb, 'publicProfiles', handle), {
+          displayName: 'Shreya K.',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+      await assertFails(
+        updateDoc(doc(shreyaDb, 'users', NEW_JOINER_UID), {
+          handle: 'shreya_new',
+          tripSplitId: '@shreya_new',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+      await assertFails(
+        updateDoc(doc(shreyaDb, 'publicProfiles', handle), {
+          email: 'leak@example.com',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+      await assertFails(deleteDoc(doc(shreyaDb, 'publicProfiles', handle)))
+    })
+
+    it('rejects writing email fields into new publicProfiles documents', async () => {
+      const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      const handle = 'aarav_92jk'
+      const batch = writeBatch(db)
+      batch.set(doc(db, 'users', OUTSIDER_UID), {
+        uid: OUTSIDER_UID,
+        displayName: 'Aarav',
+        email: 'aarav@example.com',
+        photoURL: null,
+        handle,
+        tripSplitId: `@${handle}`,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
+      })
+      batch.set(doc(db, 'publicProfiles', handle), {
+        uid: OUTSIDER_UID,
+        handle,
+        tripSplitId: `@${handle}`,
+        displayName: 'Aarav',
+        email: 'aarav@example.com',
+        photoURL: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(batch.commit())
+    })
+  })
+
+  describe('In-app trip invitations', () => {
+    function invitationPayload(tripId: string, recipientUid: string, senderUid = ADMIN_UID) {
+      return {
+        id: `${tripId}_${recipientUid}`,
+        tripId,
+        tripName: 'Rajasthan Roadtrip',
+        tripOrigin: 'Jaipur',
+        tripDestination: 'Udaipur',
+        senderUid,
+        senderName: 'Aman Verma',
+        senderTripSplitId: '@aman_4k8p',
+        recipientUid,
+        recipientName: 'Meera Kapoor',
+        recipientTripSplitId: '@meera_7m2q',
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }
+    }
+
+    it('allows only the Trip Admin to send invitations for active trips and blocks self/existing/closed invites', async () => {
+      const inviteId = `${TRIP_ID}_${NEW_JOINER_UID}`
+
+      // Non-admin cannot invite
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(
+        setDoc(doc(memberDb, 'tripInvitations', inviteId), invitationPayload(TRIP_ID, NEW_JOINER_UID, MEMBER_UID)),
+      )
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+
+      // Admin cannot invite self
+      await assertFails(
+        setDoc(doc(adminDb, 'tripInvitations', `${TRIP_ID}_${ADMIN_UID}`), invitationPayload(TRIP_ID, ADMIN_UID)),
+      )
+
+      // Admin cannot invite an existing member
+      await assertFails(
+        setDoc(doc(adminDb, 'tripInvitations', `${TRIP_ID}_${MEMBER_UID}`), invitationPayload(TRIP_ID, MEMBER_UID)),
+      )
+
+      // Admin cannot invite to a closed trip
+      await assertFails(
+        setDoc(
+          doc(adminDb, 'tripInvitations', `${CLOSED_TRIP_ID}_${NEW_JOINER_UID}`),
+          invitationPayload(CLOSED_TRIP_ID, NEW_JOINER_UID),
+        ),
+      )
+
+      // Admin sends a valid pending invitation
+      await assertSucceeds(
+        setDoc(doc(adminDb, 'tripInvitations', inviteId), invitationPayload(TRIP_ID, NEW_JOINER_UID)),
+      )
+
+      // Unrelated outsider cannot read, accept, or decline the invitation
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      await assertFails(getDoc(doc(outsiderDb, 'tripInvitations', inviteId)))
+      await assertFails(
+        updateDoc(doc(outsiderDb, 'tripInvitations', inviteId), {
+          status: 'declined',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+
+      // Recipient and Admin can query their pending invitations
+      const recipientDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(recipientDb, 'tripInvitations'),
+            where('recipientUid', '==', NEW_JOINER_UID),
+            where('status', '==', 'pending'),
+          ),
+        ),
+      )
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(adminDb, 'tripInvitations'),
+            where('tripId', '==', TRIP_ID),
+            where('status', '==', 'pending'),
+          ),
+        ),
+      )
+    })
+
+    it('supports declining, re-inviting, cancelling, and atomic privacy-safe acceptance', async () => {
+      const inviteId = `${TRIP_ID}_${NEW_JOINER_UID}`
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const recipientDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+
+      // 1. Admin sends invitation -> recipient declines
+      await assertSucceeds(
+        setDoc(doc(adminDb, 'tripInvitations', inviteId), invitationPayload(TRIP_ID, NEW_JOINER_UID)),
+      )
+      await assertSucceeds(
+        updateDoc(doc(recipientDb, 'tripInvitations', inviteId), {
+          status: 'declined',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+
+      // 2. Admin re-invites -> Admin cancels -> recipient cannot accept cancelled invite
+      await assertSucceeds(
+        setDoc(doc(adminDb, 'tripInvitations', inviteId), invitationPayload(TRIP_ID, NEW_JOINER_UID)),
+      )
+      await assertSucceeds(
+        updateDoc(doc(adminDb, 'tripInvitations', inviteId), {
+          status: 'cancelled',
+          updatedAt: serverTimestamp(),
+        }),
+      )
+      const cancelledAccept = writeBatch(recipientDb)
+      cancelledAccept.set(doc(recipientDb, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        invitationId: inviteId,
+      })
+      cancelledAccept.update(doc(recipientDb, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      cancelledAccept.update(doc(recipientDb, 'tripInvitations', inviteId), {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(cancelledAccept.commit())
+
+      // 3. Admin re-invites -> recipient accepts atomically without email
+      await assertSucceeds(
+        setDoc(doc(adminDb, 'tripInvitations', inviteId), invitationPayload(TRIP_ID, NEW_JOINER_UID)),
+      )
+
+      // Reject acceptance that tries to store an email in the member document
+      const leakyAccept = writeBatch(recipientDb)
+      leakyAccept.set(doc(recipientDb, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        email: 'meera@private.example',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        invitationId: inviteId,
+      })
+      leakyAccept.update(doc(recipientDb, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      leakyAccept.update(doc(recipientDb, 'tripInvitations', inviteId), {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(leakyAccept.commit())
+
+      // Valid atomic acceptance succeeds
+      const okAccept = writeBatch(recipientDb)
+      okAccept.set(doc(recipientDb, 'trips', TRIP_ID, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        invitationId: inviteId,
+      })
+      okAccept.update(doc(recipientDb, 'trips', TRIP_ID), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      okAccept.update(doc(recipientDb, 'tripInvitations', inviteId), {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(okAccept.commit())
+    })
+  })
+})

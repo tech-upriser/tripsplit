@@ -43,10 +43,10 @@ export function LiveTripsSection({
       return
     }
 
-    const signedInUser = authUser
+    const currentUser = authUser
     const db = getFirestoreDb()
     if (!db) {
-      setError('Firebase is not configured in this browser.')
+      setError('Trips are temporarily unavailable. Please try again shortly.')
       setLoading(false)
       return
     }
@@ -54,8 +54,8 @@ export function LiveTripsSection({
     setLoading(true)
     setError('')
     const tripsCollection = collection(db, 'trips')
-    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', signedInUser.uid))
-    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', signedInUser.uid))
+    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', currentUser.uid))
+    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', currentUser.uid))
     const ownRecords = new Map<string, TripSummary>()
     const memberRecords = new Map<string, TripSummary>()
 
@@ -91,8 +91,8 @@ export function LiveTripsSection({
                 alt: `${data.destination} travel cover`,
               },
         members: [{
-          userId: signedInUser.uid,
-          name: signedInUser.displayName || signedInUser.email?.split('@')[0] || 'You',
+          userId: currentUser.uid,
+          name: currentUser.displayName || currentUser.email?.split('@')[0] || 'You',
         }],
         memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
         itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',
@@ -111,7 +111,7 @@ export function LiveTripsSection({
       },
       (snapshotError) => {
         console.error('Could not load owner-created TripSplit trips.', snapshotError)
-        setError('Your trips could not be loaded. Check Firestore permissions and try again.')
+        setError('We couldn’t load your trips right now. Please refresh and try again.')
         setLoading(false)
       },
     )
@@ -128,7 +128,7 @@ export function LiveTripsSection({
       },
       (snapshotError) => {
         console.error('Could not load joined TripSplit trips.', snapshotError)
-        setError('Trips you have joined could not be loaded. Check Firestore permissions and try again.')
+        setError('We couldn’t load trips you’ve joined right now. Please refresh and try again.')
         setLoading(false)
       },
     )
@@ -143,7 +143,7 @@ export function LiveTripsSection({
     return (
       <section className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-5 text-sm text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Loading your saved trips…
+        Loading your journeys…
       </section>
     )
   }
@@ -154,7 +154,7 @@ export function LiveTripsSection({
     <section className="flex flex-col gap-4">
       {justCreated && trips.length > 0 && (
         <p role="status" className="rounded-2xl border border-primary/20 bg-secondary/60 px-4 py-3 text-sm font-medium text-primary">
-          Your trip has been saved to your account.
+          Your trip is ready.
         </p>
       )}
 
@@ -173,8 +173,8 @@ export function LiveTripsSection({
       ) : (
         !error && (
           <div className="rounded-[1.75rem] border border-dashed border-border bg-card px-5 py-8 text-center">
-            <p className="font-serif text-xl font-semibold text-primary">Your saved trips will appear here.</p>
-            <p className="mt-1 text-sm text-muted-foreground">Create a trip to start your real travel journal.</p>
+            <p className="font-serif text-xl font-semibold text-primary">No trips yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create a trip or join one with an invite code to get started.</p>
           </div>
         )
       )}

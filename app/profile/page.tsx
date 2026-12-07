@@ -1,9 +1,9 @@
-import { ChevronRight, ExternalLink, Info, type LucideIcon } from 'lucide-react'
+import { ChevronRight, ExternalLink, type LucideIcon } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { DashboardShell } from '@/components/app-shell/dashboard-shell'
-import { MemberAvatar } from '@/components/shared/member-avatar'
+import { ProfileIdentity } from '@/components/profile/profile-identity'
 import { SignOutAction } from '@/components/profile/sign-out-action'
 import { buildDashboardView, getDashboardData, type DemoScenario } from '@/lib/data/dashboard-repository'
 import { cn } from '@/lib/utils'
@@ -26,38 +26,13 @@ export default async function ProfilePage({
 
   const now = new Date()
   const view = buildDashboardView(await getDashboardData(scenario, now), now)
-  const isDemo = view.source === 'demo'
 
   return (
     <DashboardShell view={view} scenario={scenario} basePath="/profile" inviteCode={inviteCode} showDemoBanner={false}>
       <div className="mx-auto flex w-full max-w-xl flex-col gap-8 sm:pt-4" data-testid="profile-page">
         <p className="eyebrow text-coral-ink">Your profile</p>
 
-        <section aria-labelledby="profile-title" className="-mt-3 flex items-center gap-4" data-testid="profile-identity">
-          <MemberAvatar name={view.user.displayName} className="size-16 shrink-0 text-lg ring-0 sm:size-[4.5rem]" />
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1
-              id="profile-title"
-              data-testid="profile-name"
-              className="truncate font-serif text-[1.75rem] leading-tight font-semibold text-primary sm:text-3xl"
-            >
-              {view.user.displayName}
-            </h1>
-            <p data-testid="profile-email" className="truncate text-sm text-muted-foreground">
-              {view.user.email}
-            </p>
-            {isDemo && (
-              <span
-                data-testid="profile-demo-badge"
-                className="mt-1 w-fit rounded-full border border-primary/15 px-2 py-0.5 text-[0.6875rem] font-medium tracking-wide text-primary/80"
-              >
-                Sample profile
-              </span>
-            )}
-          </div>
-        </section>
-
-        {isDemo && <DemoProfileNotice scenario={scenario} />}
+        <ProfileIdentity fallbackUser={view.user} />
 
         <section aria-labelledby="account-title" className="flex flex-col gap-2" data-testid="profile-account-section">
           <h2 id="account-title" className="eyebrow text-muted-foreground">
@@ -90,28 +65,5 @@ function RowLabel({ icon: Icon, label, hint }: { icon: LucideIcon; label: string
         {hint && <span className="text-xs text-muted-foreground/80">{hint}</span>}
       </span>
     </span>
-  )
-}
-
-function DemoProfileNotice({ scenario }: { scenario: DemoScenario }) {
-  const isFirstTime = scenario === 'first-time'
-  return (
-    <aside
-      aria-label="Demo profile notice"
-      data-testid="profile-demo-notice"
-      className="flex items-start gap-3 rounded-xl bg-secondary/45 px-4 py-3 text-sm leading-relaxed text-secondary-foreground"
-    >
-      <Info className="mt-0.5 size-4 shrink-0 opacity-70" strokeWidth={1.75} aria-hidden="true" />
-      <p>
-        This screen still shows sample profile and trip data. Your real account and shared trips will appear here after Firestore is connected.{' '}
-        <Link
-          href={isFirstTime ? '/profile?preview=trips' : '/profile?preview=first-time'}
-          data-testid="profile-demo-scenario-link"
-          className="font-medium whitespace-nowrap underline decoration-primary/30 underline-offset-4 hover:decoration-primary"
-        >
-          {isFirstTime ? 'Show demo trips' : 'View as a new traveller'}
-        </Link>
-      </p>
-    </aside>
   )
 }

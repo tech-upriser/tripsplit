@@ -286,7 +286,7 @@ export function ItineraryTab({
           <p className="text-sm font-semibold">Route notes</p>
         </div>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Stops are saved in this browser. Intermediate destinations can be reordered or removed; the first and final stops remain as your route endpoints.
+          Update stop details, travel modes and notes anytime. Intermediate stops can be reordered or removed while your start and final destination stay anchored.
         </p>
         <div className="mt-4 rounded-xl bg-secondary/60 p-3">
           <p className="text-xs font-semibold text-primary">{stops.length} stops · {Math.max(0, stops.length - 1)} travel legs</p>

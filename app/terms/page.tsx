@@ -9,11 +9,15 @@ export default function TermsPage() {
   return (
     <LegalPage title="Terms">
       <p>
-        TripSplit is in early development. Our terms of service will be published here before accounts and trips
-        become available.
+        TripSplit helps groups plan multi-stop itineraries, record shared expenses and calculate simplified
+        repayments. TripSplit is a record-keeping tool and never holds, processes or transfers money.
       </p>
       <p>
-        For anything urgent, contact{' '}
+        You are responsible for the accuracy of the expenses and repayments you log and for settling balances directly
+        with your travel companions. Please only invite people you know to your trips.
+      </p>
+      <p>
+        Questions or feedback? Contact{' '}
         <a href={`mailto:${siteConfig.contactEmail}`} className="font-medium text-primary underline underline-offset-4">
           {siteConfig.contactEmail}
         </a>

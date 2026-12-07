@@ -2,11 +2,17 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 
 import { AuthDialog, type AuthMode } from '@/components/auth/auth-dialog'
-import { syncUserProfile } from '@/lib/data/user-profile-repository'
-import { toast } from 'sonner'
 import { authService, type AuthResult, type AuthUser } from '@/lib/auth/auth-service'
+import { postAuthDestination, rememberInviteIntent, takeInviteIntent } from '@/lib/auth/invite-intent'
+import {
+  syncUserProfile,
+  takePreferredTripSplitId,
+  updateUserDisplayName,
+  type UserProfile,
+} from '@/lib/data/user-profile-repository'
 
 interface OpenAuthOptions {
   /** Invite code to continue with once the user is authenticated. */
@@ -16,9 +22,11 @@ interface OpenAuthOptions {
 interface AuthDialogContextValue {
   openAuth: (mode: AuthMode, options?: OpenAuthOptions) => void
   authUser: AuthUser | null
+  userProfile: UserProfile | null
   authLoading: boolean
   firebaseConfigured: boolean
   signOut: () => Promise<AuthResult>
+  updateDisplayName: (nextDisplayName: string) => Promise<UserProfile>
 }
 
 const AuthDialogContext = createContext<AuthDialogContextValue | null>(null)
@@ -29,56 +37,84 @@ export function AuthDialogProvider({ children }: { children: React.ReactNode }) 
   const [mode, setMode] = useState<AuthMode>('signup')
   const [inviteCode, setInviteCode] = useState<string | undefined>()
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
 
   useEffect(() => {
+    let active = true
     const unsubscribe = authService.subscribe((user) => {
+      if (!active) return
       setAuthUser(user)
       setAuthLoading(false)
 
-      if (user) {
-        void syncUserProfile(user).catch((error: unknown) => {
-          console.error('TripSplit could not sync the signed-in user profile to Firestore.', error)
-          toast.error('You are signed in, but your profile could not be saved. Check that Cloud Firestore is created and its security rules are deployed.')
-        })
+      if (!user) {
+        setUserProfile(null)
+        return
       }
+
+      const preferredHandle = takePreferredTripSplitId()
+      void syncUserProfile(user, preferredHandle)
+        .then((profile) => {
+          if (active) setUserProfile(profile)
+        })
+        .catch((error: unknown) => {
+          console.error('TripSplit could not sync the signed-in user profile.', error)
+          toast.error('You are signed in, though your profile details could not be synced just now.')
+        })
     })
-    return unsubscribe
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [])
 
   const openAuth = useCallback((nextMode: AuthMode, options?: OpenAuthOptions) => {
     setMode(nextMode)
-    setInviteCode(options?.inviteCode)
+    if (options?.inviteCode) {
+      rememberInviteIntent(options.inviteCode)
+      setInviteCode(options.inviteCode)
+    } else {
+      setInviteCode(undefined)
+    }
     setOpen(true)
   }, [])
 
   const handleAuthSuccess = useCallback(() => {
     setOpen(false)
-    const destination = inviteCode
-      ? `/home?join=${encodeURIComponent(inviteCode)}`
-      : '/home'
-    router.replace(destination)
+    const pendingCode = inviteCode ?? takeInviteIntent()
+    setInviteCode(undefined)
+    router.replace(postAuthDestination(pendingCode))
   }, [inviteCode, router])
 
   const signOut = useCallback(async () => {
     const result = await authService.signOut()
     if (result.ok) {
       setAuthUser(null)
+      setUserProfile(null)
       router.replace('/')
     }
     return result
   }, [router])
+
+  const updateDisplayName = useCallback(async (nextDisplayName: string) => {
+    const updated = await updateUserDisplayName(nextDisplayName)
+    setUserProfile(updated)
+    setAuthUser((prev) => (prev ? { ...prev, displayName: updated.displayName } : prev))
+    return updated
+  }, [])
 
   const firebaseConfigured = authService.isConfigured()
   const value = useMemo(
     () => ({
       openAuth,
       authUser,
+      userProfile,
       authLoading,
       firebaseConfigured,
       signOut,
+      updateDisplayName,
     }),
-    [openAuth, authUser, authLoading, firebaseConfigured, signOut],
+    [openAuth, authUser, userProfile, authLoading, firebaseConfigured, signOut, updateDisplayName],
   )
 
   return (

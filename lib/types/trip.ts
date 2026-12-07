@@ -12,7 +12,10 @@ export type TripMemberStatus = 'joined' | 'left' | 'pending-invite'
 export interface TripWorkspaceMember {
   id: string
   name: string
-  email: string
+  /** Public @TripSplitID shown to fellow travellers instead of private email. */
+  tripSplitId?: string
+  /** Legacy/optional email field — not displayed in shared trip UIs. */
+  email?: string
   role: MemberRole
   status: TripMemberStatus
   /** ISO timestamp the member joined. Pending invitees do not have this yet. */

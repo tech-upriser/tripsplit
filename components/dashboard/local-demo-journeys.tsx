@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { FirstTripEmptyState } from '@/components/dashboard/first-trip-empty-state'
 import { JourneysSection } from '@/components/dashboard/journeys-section'
 import { sortTrips, toTripCardView, type TripCardView } from '@/lib/dashboard/trips'
@@ -15,6 +16,7 @@ export function LocalDemoJourneys({
   initialJourneys: TripCardView[]
   today: string
 }) {
+  const { authUser, authLoading } = useAuthDialog()
   const [localJourneys, setLocalJourneys] = useState<TripCardView[]>([])
 
   useEffect(() => {
@@ -46,6 +48,8 @@ export function LocalDemoJourneys({
     window.addEventListener('storage', refresh)
     return () => window.removeEventListener('storage', refresh)
   }, [today])
+
+  if (authLoading || authUser) return null
 
   const localIds = new Set(localJourneys.map((trip) => trip.id))
   const journeys = [...localJourneys, ...initialJourneys.filter((trip) => !localIds.has(trip.id))]

@@ -73,7 +73,7 @@ export function OverviewTab({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="eyebrow text-coral-ink">The journey</p>
-              <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Route preview</h2>
+              <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Route overview</h2>
               <p className="mt-1 text-sm text-muted-foreground">{stops.length} stops along your journey</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => onSelectTab('itinerary')}>
@@ -129,7 +129,7 @@ export function OverviewTab({
                   <MemberAvatar name={member.name} className="size-8" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{member.name}</p>
-                    <p className="text-xs text-muted-foreground">{member.role === 'admin' ? 'Trip admin' : member.status === 'joined' ? 'Traveller' : 'Invite not sent'}</p>
+                    <p className="text-xs text-muted-foreground">{member.role === 'admin' ? 'Trip admin' : member.status === 'joined' ? 'Traveller' : 'Invited'}</p>
                   </div>
                 </div>
               ))}

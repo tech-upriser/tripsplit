@@ -1,27 +1,68 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowLeft, CalendarDays, Check, Coins, Copy, LoaderCircle, LogOut, MapPin, Users } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  ChartPie,
+  Check,
+  Coins,
+  Copy,
+  Info,
+  LayoutDashboard,
+  LoaderCircle,
+  Map,
+  MapPin,
+  MessageCircle,
+  Scale,
+  Users,
+  Wallet,
+} from 'lucide-react'
 import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
+import { toast } from 'sonner'
 
-import { Logo } from '@/components/brand/logo'
-import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
-import { BalancesTab } from '@/components/trips/workspace/balances-tab'
-import { MemberAvatar } from '@/components/shared/member-avatar'
-import { getFirestoreDb } from '@/lib/firebase/client'
+import { NotificationsMenu } from '@/components/app-shell/notifications-menu'
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
-import { tripService } from '@/lib/data/trip-service'
+import { Logo } from '@/components/brand/logo'
+import { BalancesTab } from '@/components/trips/workspace/balances-tab'
+import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
+import { PeopleTab } from '@/components/trips/workspace/people-tab'
+import { ReportTab } from '@/components/trips/workspace/report-tab'
+import type { TripWorkspaceTab } from '@/components/trips/workspace/trip-workspace-shell'
+import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  deleteTripExpense,
+  recordTripSettlement,
+  saveTripExpense,
+  subscribeToTripExpenses,
+  subscribeToTripSettlements,
+  voidTripSettlement,
+} from '@/lib/data/expense-repository'
+import { subscribeToTripInvitations } from '@/lib/data/invitation-service'
 import { leaveTrip } from '@/lib/data/member-service'
-import { deleteTripExpense, recordTripSettlement, saveTripExpense, subscribeToTripExpenses, subscribeToTripSettlements, voidTripSettlement } from '@/lib/data/expense-repository'
+import { tripService } from '@/lib/data/trip-service'
+import { getFirestoreDb } from '@/lib/firebase/client'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
+import { formatMinorAmount } from '@/lib/trips/expenses'
 import { buildTripReport } from '@/lib/trips/report'
+import { buildTripInviteLink, buildWhatsAppShareUrl } from '@/lib/trips/whatsapp'
 import type { TripExpense } from '@/lib/types/expense'
+import type { TripInvitation } from '@/lib/types/invitation'
 import type { SuggestedTransfer, TripSettlement } from '@/lib/types/settlement'
 import type { TripWorkspaceMember } from '@/lib/types/trip'
-import type { TripWorkspaceTab } from '@/components/trips/workspace/trip-workspace-shell'
+import { cn } from '@/lib/utils'
 
 interface LiveTripStop {
   id: string
@@ -49,16 +90,30 @@ interface LiveTripRecord {
   memberCount: number
 }
 
-interface LiveTripMember {
-  id: string
-  name: string
-  email: string
-  role: string
-  status: 'joined' | 'left'
-  joinedAt?: string
-  leftAt?: string
+const WORKSPACE_TABS: {
+  id: TripWorkspaceTab
+  label: string
+  icon: typeof LayoutDashboard
+}[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'itinerary', label: 'Itinerary', icon: Map },
+  { id: 'expenses', label: 'Expenses', icon: Wallet },
+  { id: 'balances', label: 'Balances', icon: Scale },
+  { id: 'report', label: 'Report', icon: ChartPie },
+  { id: 'people', label: 'People', icon: Users },
+]
+
+function isWorkspaceTab(value?: string): value is TripWorkspaceTab {
+  return Boolean(value && WORKSPACE_TABS.some((tab) => tab.id === value))
 }
 
+function asIsoDateTime(value: unknown): string | undefined {
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString()
+  }
+  if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return value
+  return undefined
+}
 
 function dateLabel(value: string) {
   if (!value) return 'Date not set'
@@ -67,41 +122,62 @@ function dateLabel(value: string) {
   return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
 }
 
-export function LiveTripWorkspace({ tripId }: { tripId: string }) {
-  const { authUser, authLoading } = useAuthDialog()
+function timestampLabel(value?: string) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+export function LiveTripWorkspace({
+  tripId,
+  initialTab = 'overview',
+}: {
+  tripId: string
+  initialTab?: string
+}) {
   const router = useRouter()
+  const { authUser, authLoading, openAuth } = useAuthDialog()
+  const [activeTab, setActiveTab] = useState<TripWorkspaceTab>(
+    isWorkspaceTab(initialTab) ? initialTab : 'overview',
+  )
   const [trip, setTrip] = useState<LiveTripRecord | null>(null)
   const [stops, setStops] = useState<LiveTripStop[]>([])
-  const [member, setMember] = useState<{ name: string; role: string; status: 'joined' | 'left' } | null>(null)
-  const [members, setMembers] = useState<LiveTripMember[]>([])
+  const [members, setMembers] = useState<TripWorkspaceMember[]>([])
   const [expenses, setExpenses] = useState<TripExpense[]>([])
   const [settlements, setSettlements] = useState<TripSettlement[]>([])
-  const [expensesReady, setExpensesReady] = useState(false)
-  const [settlementsReady, setSettlementsReady] = useState(false)
-  const ledgerLoading = !expensesReady || !settlementsReady
-  const [ledgerError, setLedgerError] = useState('')
-  const [activeTab, setActiveTab] = useState<TripWorkspaceTab>('overview')
+  const [pendingInvitations, setPendingInvitations] = useState<TripInvitation[]>([])
+  const [currentMember, setCurrentMember] = useState<TripWorkspaceMember | null>(null)
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
-  const [leaving, setLeaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [subError, setSubError] = useState('')
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+
+  useEffect(() => {
+    setActiveTab(isWorkspaceTab(initialTab) ? initialTab : 'overview')
+  }, [initialTab])
 
   useEffect(() => {
     if (authLoading) return
     if (!authUser) {
       setLoading(false)
-      setError('Sign in to view this trip.')
+      setError('Sign in to open this trip workspace.')
       return
     }
 
     const db = getFirestoreDb()
     if (!db) {
       setLoading(false)
-      setError('Firebase is not configured in this browser.')
+      setError('This trip is temporarily unavailable. Please try again shortly.')
       return
     }
 
-    const stopQuery = query(collection(db, 'trips', tripId, 'stops'), orderBy('order'))
+    setLoading(true)
+    setError('')
+    setSubError('')
+
     const unsubscribeTrip = onSnapshot(
       doc(db, 'trips', tripId),
       (snapshot) => {
@@ -133,17 +209,17 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
         setLoading(false)
       },
       (snapshotError) => {
-        console.error('Could not load TripSplit trip.', snapshotError)
         setError(
           snapshotError.code === 'permission-denied'
-            ? 'You are not a member of this trip, or Firestore rules need to be deployed.'
+            ? 'You do not have access to this trip. Ask the trip organiser for an invite code.'
             : 'This trip could not be loaded. Check your connection and try again.',
         )
         setLoading(false)
       },
     )
+
     const unsubscribeStops = onSnapshot(
-      stopQuery,
+      query(collection(db, 'trips', tripId, 'stops'), orderBy('order')),
       (snapshot) => {
         setStops(
           snapshot.docs.map((stopDoc) => {
@@ -164,158 +240,127 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
           }),
         )
       },
-      (snapshotError) => {
-        console.error('Could not load TripSplit route stops.', snapshotError)
-        setError('Your trip was found, but its route could not be loaded.')
-      },
-    )
-    const membersQuery = query(collection(db, 'trips', tripId, 'members'), orderBy('joinedAt', 'asc'))
-    const unsubscribeMembers = onSnapshot(
-      membersQuery,
-      (snapshot) => {
-        setMembers(snapshot.docs.map((memberDoc) => {
-          const data = memberDoc.data()
-          const joinedAt = data.joinedAt && typeof data.joinedAt.toDate === 'function'
-            ? data.joinedAt.toDate().toISOString()
-            : undefined
-          const leftAt = data.leftAt && typeof data.leftAt.toDate === 'function'
-            ? data.leftAt.toDate().toISOString()
-            : undefined
-          return {
-            id: memberDoc.id,
-            name: typeof data.name === 'string' ? data.name : 'Traveller',
-            email: typeof data.email === 'string' ? data.email : '',
-            role: typeof data.role === 'string' ? data.role : 'member',
-            status: data.status === 'left' ? 'left' as const : 'joined' as const,
-            joinedAt,
-            leftAt,
-          }
-        }))
-      },
-      (snapshotError) => {
-        console.error('Could not load TripSplit members.', snapshotError)
-        setError('Your trip was found, but its traveller list could not be loaded.')
-      },
-    )
-    const unsubscribeMember = onSnapshot(
-      doc(db, 'trips', tripId, 'members', authUser.uid),
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data()
-          setMember({
-            name: typeof data.name === 'string' ? data.name : authUser.displayName || 'Traveller',
-            role: typeof data.role === 'string' ? data.role : 'member',
-            status: data.status === 'left' ? 'left' : 'joined',
-          })
-        }
-      },
-    )
-    const unsubscribeExpenses = subscribeToTripExpenses(
-      tripId,
-      (nextExpenses) => {
-        setExpenses(nextExpenses)
-        setExpensesReady(true)
-        setLedgerError('')
-      },
-      (snapshotError) => {
-        console.error('Could not load TripSplit expenses.', snapshotError)
-        setLedgerError('Shared expenses could not be loaded. Check your Firestore rules and try again.')
-        setExpensesReady(true)
-      },
-    )
-    const unsubscribeSettlements = subscribeToTripSettlements(
-      tripId,
-      (nextSettlements) => {
-        setSettlements(nextSettlements)
-        setSettlementsReady(true)
-        setLedgerError('')
-      },
-      (snapshotError) => {
-        console.error('Could not load TripSplit settlements.', snapshotError)
-        setLedgerError('Payment history could not be loaded. Check your Firestore rules and try again.')
-        setSettlementsReady(true)
+      () => {
+        setSubError('Some route details could not be loaded right now.')
       },
     )
 
+    const unsubscribeMembers = onSnapshot(
+      query(collection(db, 'trips', tripId, 'members'), orderBy('joinedAt', 'asc')),
+      (snapshot) => {
+        const nextMembers: TripWorkspaceMember[] = snapshot.docs.map((memberDoc) => {
+          const data = memberDoc.data()
+          const status =
+            data.status === 'left'
+              ? 'left'
+              : data.status === 'pending-invite'
+                ? 'pending-invite'
+                : 'joined'
+          return {
+            id: memberDoc.id,
+            name: typeof data.name === 'string' ? data.name : 'Traveller',
+            tripSplitId: typeof data.tripSplitId === 'string' ? data.tripSplitId : undefined,
+            role: data.role === 'admin' ? 'admin' : 'member',
+            status,
+            joinedAt: asIsoDateTime(data.joinedAt),
+            leftAt: asIsoDateTime(data.leftAt),
+          }
+        })
+        setMembers(nextMembers)
+      },
+      () => {
+        setSubError('Some traveller details could not be loaded right now.')
+      },
+    )
+
+    const unsubscribeCurrentMember = onSnapshot(
+      doc(db, 'trips', tripId, 'members', authUser.uid),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          setCurrentMember(null)
+          return
+        }
+        const data = snapshot.data()
+        const status =
+          data.status === 'left'
+            ? 'left'
+            : data.status === 'pending-invite'
+              ? 'pending-invite'
+              : 'joined'
+        setCurrentMember({
+          id: snapshot.id,
+          name: typeof data.name === 'string' ? data.name : authUser.displayName || 'Traveller',
+          tripSplitId: typeof data.tripSplitId === 'string' ? data.tripSplitId : undefined,
+          role: data.role === 'admin' ? 'admin' : 'member',
+          status,
+          joinedAt: asIsoDateTime(data.joinedAt),
+          leftAt: asIsoDateTime(data.leftAt),
+        })
+      },
+    )
+
+    let unsubscribeExpenses = () => {}
+    let unsubscribeSettlements = () => {}
+    try {
+      unsubscribeExpenses = subscribeToTripExpenses(
+        tripId,
+        (nextExpenses) => setExpenses(nextExpenses),
+        () => setSubError('Shared expenses could not be refreshed. Check your connection.'),
+      )
+      unsubscribeSettlements = subscribeToTripSettlements(
+        tripId,
+        (nextSettlements) => setSettlements(nextSettlements),
+        () => setSubError('Recorded payments could not be refreshed. Check your connection.'),
+      )
+    } catch {
+      setSubError('Live expense sync is temporarily unavailable.')
+    }
 
     return () => {
       unsubscribeTrip()
       unsubscribeStops()
-      unsubscribeMember()
       unsubscribeMembers()
+      unsubscribeCurrentMember()
       unsubscribeExpenses()
       unsubscribeSettlements()
     }
   }, [tripId, authUser, authLoading])
 
+  useEffect(() => {
+    if (!authUser || currentMember?.role !== 'admin' || currentMember?.status !== 'joined') {
+      setPendingInvitations([])
+      return
+    }
+    return subscribeToTripInvitations(tripId, (next) => setPendingInvitations(next))
+  }, [tripId, authUser, currentMember?.role, currentMember?.status])
 
-  const workspaceMembers = useMemo<TripWorkspaceMember[]>(
-    () => members.map((person) => ({
-      id: person.id,
-      name: person.name,
-      email: person.email,
-      role: person.role === 'admin' ? 'admin' : 'member',
-      status: person.status,
-      joinedAt: person.joinedAt,
-      leftAt: person.leftAt,
-    })),
-    [members],
-  )
-  const report = useMemo(
-    () => buildTripReport({
-      currency: trip?.baseCurrency ?? 'INR',
-      members: workspaceMembers.map((person) => ({ id: person.id })),
+  useEffect(() => {
+    if (!trip || !currentMember || currentMember.role !== 'admin' || currentMember.status !== 'joined' || trip.inviteCode) return
+
+    let cancelled = false
+    void tripService.ensureInviteCode(tripId).then((result) => {
+      if (!cancelled && !result.ok) setSubError(result.message)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [tripId, trip?.inviteCode, currentMember?.role, currentMember?.status])
+
+  const report = useMemo(() => {
+    if (!trip) return null
+    return buildTripReport({
+      currency: trip.baseCurrency,
+      members,
       expenses,
       settlements,
-    }),
-    [trip?.baseCurrency, workspaceMembers, expenses, settlements],
-  )
-  const activeMember = member?.status === 'joined' && trip?.status === 'active'
-  const isTripAdmin = member?.status === 'joined' && member.role === 'admin'
+    })
+  }, [trip, members, expenses, settlements])
 
-  async function handleSaveExpense(expense: TripExpense) {
-    await saveTripExpense(tripId, expense)
-  }
-
-  async function handleDeleteExpense(expenseId: string) {
-    await deleteTripExpense(tripId, expenseId)
-  }
-
-  async function handleRecordSettlement(transfer: SuggestedTransfer): Promise<string | null> {
-    try {
-      await recordTripSettlement(tripId, transfer)
-      return null
-    } catch (error) {
-      return error instanceof Error ? error.message : 'This payment could not be recorded.'
-    }
-  }
-
-  async function handleVoidSettlement(settlementId: string): Promise<string | null> {
-    try {
-      await voidTripSettlement(tripId, settlementId)
-      return null
-    } catch (error) {
-      return error instanceof Error ? error.message : 'This payment could not be undone.'
-    }
-  }
-
-
-  async function handleLeaveTrip() {
-    if (!window.confirm('Leave this trip? Your past expense shares will remain in the trip history, but you will not be included in new expenses by default.')) {
-      return
-    }
-
-    setLeaving(true)
-    const result = await leaveTrip(tripId)
-    setLeaving(false)
-
-    if (!result.ok) {
-      setError(result.message)
-      return
-    }
-
-    router.replace('/trips')
-    router.refresh()
+  function changeTab(tab: TripWorkspaceTab) {
+    setActiveTab(tab)
+    const queryString = tab === 'overview' ? '' : `?tab=${tab}`
+    router.push(`/trips/${encodeURIComponent(tripId)}${queryString}`, { scroll: false })
   }
 
   async function copyInviteCode() {
@@ -323,9 +368,10 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
     try {
       await navigator.clipboard.writeText(trip.inviteCode)
       setCopied('code')
+      toast.success('Invite code copied.')
       window.setTimeout(() => setCopied(null), 1800)
     } catch {
-      setError('Could not copy the code. You can select and copy it manually.')
+      toast.error('Could not copy the code. Select and copy it manually.')
     }
   }
 
@@ -335,24 +381,58 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
     try {
       await navigator.clipboard.writeText(link)
       setCopied('link')
+      toast.success('Invite link copied.')
       window.setTimeout(() => setCopied(null), 1800)
     } catch {
-      setError('Could not copy the invitation link. You can share the six-character code instead.')
+      toast.error('Could not copy the link. Share the six-character code instead.')
     }
   }
 
-  useEffect(() => {
-    if (!trip || !member || member.status !== 'joined' || member.role !== 'admin' || trip.inviteCode) return
+  async function handleSaveExpense(expense: TripExpense) {
+    await saveTripExpense(tripId, expense)
+    toast.success('Expense saved.')
+  }
 
-    let cancelled = false
-    void tripService.ensureInviteCode(tripId).then((result) => {
-      if (!cancelled && !result.ok) setError(result.message)
-    })
+  async function handleDeleteExpense(expenseId: string) {
+    await deleteTripExpense(tripId, expenseId)
+    toast.success('Expense removed.')
+  }
 
-    return () => {
-      cancelled = true
+  async function handleRecordSettlement(transfer: SuggestedTransfer): Promise<string | null> {
+    try {
+      await recordTripSettlement(tripId, transfer)
+      toast.success('Payment recorded.')
+      return null
+    } catch (recordError) {
+      return recordError instanceof Error ? recordError.message : 'This payment could not be recorded.'
     }
-  }, [tripId, trip?.inviteCode, member?.role, member?.status])
+  }
+
+  async function handleVoidSettlement(settlementId: string): Promise<string | null> {
+    try {
+      await voidTripSettlement(tripId, settlementId)
+      toast.success('Payment undone.')
+      return null
+    } catch (voidError) {
+      return voidError instanceof Error ? voidError.message : 'This payment could not be undone.'
+    }
+  }
+
+  async function handleLeaveTrip() {
+    if (leaving) return
+    setLeaving(true)
+    try {
+      const result = await leaveTrip(tripId)
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      setLeaveDialogOpen(false)
+      toast.success('You have left this trip. Historical expenses and balances remain available to view.')
+    } finally {
+      setLeaving(false)
+    }
+  }
 
   if (loading || authLoading) {
     return (
@@ -365,11 +445,29 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
     )
   }
 
-  if (!trip) {
+  if (!authUser) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-5 text-center">
-        <p role="alert" className="text-sm text-destructive">{error || 'This trip is not available.'}</p>
-        <Link href="/trips" className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-primary">
+        <p className="eyebrow text-coral-ink">Private trip</p>
+        <h1 className="font-serif text-3xl font-semibold text-primary">Sign in to open this trip</h1>
+        <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+          Trips are private to invited travellers. Sign in with your TripSplit account to view expenses, balances and the route.
+        </p>
+        <div className="mt-2 flex flex-wrap justify-center gap-3">
+          <Button size="touch" onClick={() => openAuth('login')}>Sign in</Button>
+          <Link href="/home" className="inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-primary hover:bg-muted">
+            <ArrowLeft className="size-4" aria-hidden="true" /> Back to home
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  if (!trip || !report) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-5 text-center">
+        <p role="alert" className="max-w-md text-sm text-destructive">{error || 'This trip is not available.'}</p>
+        <Link href="/trips" className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-primary hover:bg-muted">
           <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
         </Link>
       </main>
@@ -377,297 +475,358 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
   }
 
   const cover = trip.cover ?? { src: '/images/udaipur-lake.png', alt: `${trip.destination} travel cover` }
-  const tabs: { id: TripWorkspaceTab; label: string }[] = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'itinerary', label: 'Itinerary' },
-    { id: 'expenses', label: 'Expenses' },
-    { id: 'balances', label: 'Balances' },
-    { id: 'people', label: 'People' },
-  ]
-
-  const invitePanel = trip.inviteCode && member?.status === 'joined' ? (
-    <section className="rounded-[1.75rem] border border-primary/15 bg-secondary/45 p-5 shadow-soft sm:p-7">
-      <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <Users className="size-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="eyebrow text-coral-ink">Bring your people along</p>
-          <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Invite your travellers</h2>
-          <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
-            Share this private code or link. Friends need a TripSplit account to join.
-          </p>
-        </div>
-      </div>
-      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="flex min-h-14 flex-1 items-center justify-center rounded-xl border border-primary/15 bg-card px-4">
-          <span className="font-mono text-2xl font-bold tracking-[0.35em] text-primary">{trip.inviteCode}</span>
-        </div>
-        <button
-          type="button"
-          onClick={copyInviteCode}
-          className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-primary hover:bg-muted"
-        >
-          {copied === 'code' ? <Check className="size-4" /> : <Copy className="size-4" />}
-          {copied === 'code' ? 'Code copied' : 'Copy code'}
-        </button>
-        <button
-          type="button"
-          onClick={copyInviteLink}
-          className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-        >
-          {copied === 'link' ? <Check className="size-4" /> : <Copy className="size-4" />}
-          {copied === 'link' ? 'Link copied' : 'Copy invite link'}
-        </button>
-      </div>
-    </section>
-  ) : null
-
-  const peoplePanel = (
-    <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <p className="eyebrow text-coral-ink">The group</p>
-          <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Travellers</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-primary">
-            {members.filter((person) => person.status === 'joined').length} joined
-          </span>
-          {members.some((person) => person.status === 'left') && (
-            <span className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
-              {members.filter((person) => person.status === 'left').length} former
-            </span>
-          )}
-        </div>
-      </div>
-      <ul className="mt-5 divide-y divide-border">
-        {members.map((person) => (
-          <li key={person.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-            <MemberAvatar name={person.name} className="size-10" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-foreground">{person.name}</p>
-              <p className="truncate text-xs text-muted-foreground">{person.email}</p>
-              {person.joinedAt && (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Joined {new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(person.joinedAt))}
-                </p>
-              )}
-              {person.leftAt && (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Left {new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(person.leftAt))}
-                </p>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              {person.role === 'admin' && (
-                <span className="rounded-full bg-secondary px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">Admin</span>
-              )}
-              {person.status === 'left' && (
-                <span className="rounded-full border border-border px-2.5 py-1 text-[10px] font-medium text-muted-foreground">Former</span>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-
-  const routePanel = (
-    <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
-      <p className="eyebrow text-coral-ink">Your route</p>
-      <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">The journey, stop by stop</h2>
-      <ol className="mt-6 space-y-0">
-        {stops.map((stop, index) => {
-          const mode = stop.modeToNext ? TRAVEL_MODES[stop.modeToNext] : undefined
-          const ModeIcon = mode?.icon
-          return (
-            <li key={stop.id} className="relative flex gap-4 pb-6 last:pb-0">
-              <div className="flex w-8 shrink-0 flex-col items-center">
-                <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-primary">{index + 1}</span>
-                {index < stops.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
-              </div>
-              <div className="min-w-0 flex-1 pb-2">
-                <p className="font-serif text-xl font-semibold text-primary">{stop.name}</p>
-                {(stop.arrivalAt || stop.departureAt || stop.stayDuration) && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {[stop.arrivalAt ? `Arrives ${stop.arrivalAt.replace('T', ' ')}` : '', stop.departureAt ? `Departs ${stop.departureAt.replace('T', ' ')}` : '', stop.stayDuration ? `Stay: ${stop.stayDuration}` : ''].filter(Boolean).join(' · ')}
-                  </p>
-                )}
-                {stop.notes && <p className="mt-1 text-sm text-muted-foreground">{stop.notes}</p>}
-                {mode && ModeIcon && index < stops.length - 1 && (
-                  <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-secondary/60 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
-                    <ModeIcon className="size-3.5" aria-hidden="true" /> {mode.label} to next stop
-                  </p>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ol>
-    </section>
-  )
-
-  const lifecyclePanel = member?.status === 'left' ? (
-    <section className="rounded-2xl border border-border bg-muted/45 p-4">
-      <p className="text-sm font-semibold text-foreground">You have left this trip.</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        You can still view trip history and past expense records. You will not be included in new expenses by default.
-      </p>
-    </section>
-  ) : member?.role === 'admin' ? (
-    <p className="text-xs text-muted-foreground">
-      As Trip Admin, you cannot leave until ownership transfer is available.
-    </p>
-  ) : member?.status === 'joined' ? (
-    <div className="flex justify-end">
-      <button
-        type="button"
-        disabled={leaving}
-        onClick={handleLeaveTrip}
-        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/5 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
-      >
-        {leaving ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <LogOut className="size-4" aria-hidden="true" />}
-        {leaving ? 'Leaving trip…' : 'Leave trip'}
-      </button>
-    </div>
-  ) : null
+  const activeMembers = members.filter((person) => person.status === 'joined')
+  const formerMembers = members.filter((person) => person.status === 'left')
+  const isAdmin = currentMember?.role === 'admin' && currentMember?.status === 'joined'
+  const isFormerMember = currentMember?.status === 'left'
+  const isActiveMember = currentMember?.status === 'joined'
+  const readOnly = trip.status === 'closed' || !isActiveMember
+  const readOnlyReason =
+    trip.status === 'closed'
+      ? 'Trip closed · read only'
+      : isFormerMember
+        ? 'Former member · view only'
+        : 'Read only'
 
   return (
     <div className="min-h-dvh bg-background pb-12">
       <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 md:px-8">
           <Link href="/home" aria-label="TripSplit home"><Logo /></Link>
-          <span className="rounded-full border border-primary/20 bg-secondary px-3 py-1 text-xs font-medium text-primary">Live trip</span>
+          <div className="flex items-center gap-2">
+            <NotificationsMenu items={[]} />
+            <Link
+              href="/trips"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              All journeys
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-5 pt-6 md:px-8 md:pt-9">
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-5 pt-6 md:px-8 md:pt-9">
         <Link href="/trips" className="inline-flex w-fit items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted">
           <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
         </Link>
 
         <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
           <div className="relative h-64 sm:h-[22rem]">
-            <Image src={cover.src} alt={cover.alt} fill sizes="(min-width: 1024px) 960px, 100vw" className="object-cover" />
+            <Image src={cover.src} alt={cover.alt} fill priority sizes="(min-width: 1024px) 1100px, 100vw" className="object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-forest/95 via-forest/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-6 sm:p-8">
+            <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8">
               <p className="mb-2 w-fit rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
-                {trip.status === 'closed' ? 'Completed journal' : 'Your trip journal'}
+                {trip.status === 'closed' ? 'Completed trip' : isFormerMember ? 'Former traveller · Historical view' : 'Active trip'}
               </p>
-              <h1 className="font-serif text-4xl font-semibold text-white sm:text-5xl">{trip.name}</h1>
-              <p className="mt-2 flex items-center gap-2 text-sm text-white/90">
-                <MapPin className="size-4" aria-hidden="true" /> {trip.origin} <span>→</span> {trip.destination}
+              <h1 className="font-serif text-3xl font-semibold text-white sm:text-5xl">{trip.name}</h1>
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-white/90 sm:text-base">
+                <MapPin className="size-4 shrink-0" aria-hidden="true" />
+                <span>{trip.origin}</span>
+                <span aria-hidden="true">→</span>
+                <span>{trip.destination}</span>
               </p>
             </div>
           </div>
 
           <div className="grid gap-4 p-5 sm:grid-cols-3 sm:p-6">
             <div className="flex items-center gap-3">
-              <CalendarDays className="size-5 text-primary" aria-hidden="true" />
-              <div><p className="text-xs text-muted-foreground">Travel dates</p><p className="text-sm font-medium">{dateLabel(trip.startDate)} – {dateLabel(trip.endDate)}</p></div>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+                <CalendarDays className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Travel dates</p>
+                <p className="truncate text-sm font-medium">{dateLabel(trip.startDate)} – {dateLabel(trip.endDate)}</p>
+              </div>
             </div>
             <div className="flex items-center gap-3">
-              <Coins className="size-5 text-primary" aria-hidden="true" />
-              <div><p className="text-xs text-muted-foreground">Base currency</p><p className="text-sm font-medium">{trip.baseCurrency}</p></div>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+                <Coins className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs text-muted-foreground">Base currency</p>
+                <p className="text-sm font-medium">{trip.baseCurrency}</p>
+              </div>
             </div>
             <div className="flex items-center gap-3">
-              <Users className="size-5 text-primary" aria-hidden="true" />
-              <div><p className="text-xs text-muted-foreground">Your role</p><p className="text-sm font-medium">{member?.role === 'admin' ? 'Trip Admin' : 'Member'}</p></div>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+                <Users className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs text-muted-foreground">Travellers</p>
+                <p className="text-sm font-medium">
+                  {activeMembers.length || trip.memberCount} active
+                  {formerMembers.length > 0 ? ` · ${formerMembers.length} former` : ''}
+                </p>
+              </div>
             </div>
           </div>
         </section>
 
-        <nav aria-label="Trip workspace sections" className="sticky top-16 z-30 -mx-5 overflow-x-auto border-b border-border bg-background/95 px-5 py-2 backdrop-blur-md md:mx-0 md:rounded-2xl md:border md:bg-card md:px-2">
-          <div className="flex min-w-max gap-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id)}
-                className={`rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${activeTab === tab.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              >
-                {tab.label}
-              </button>
-            ))}
+        <nav aria-label="Trip workspace sections" className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:px-0">
+          <div className="flex min-w-max gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-soft">
+            {WORKSPACE_TABS.map((tab) => {
+              const Icon = tab.icon
+              const selected = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`workspace-tab-${tab.id}`}
+                  aria-current={selected ? 'page' : undefined}
+                  onClick={() => changeTab(tab.id)}
+                  className={[
+                    'inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
+                    selected
+                      ? 'bg-primary text-primary-foreground shadow-soft'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  ].join(' ')}
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  {tab.label}
+                </button>
+              )
+            })}
           </div>
         </nav>
 
-        {ledgerError && (
-          <p role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-            {ledgerError}
+        {isFormerMember && (
+          <div role="status" className="flex items-start gap-3 rounded-2xl border border-border bg-secondary/45 px-4 py-3 text-sm text-secondary-foreground">
+            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <p>
+              You left this trip{currentMember?.leftAt ? ` on ${timestampLabel(currentMember.leftAt)}` : ''}. You can still view historical expenses, balances and the route, but adding or editing records is disabled.
+            </p>
+          </div>
+        )}
+
+        {subError && (
+          <p role="alert" className="rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-2.5 text-xs text-destructive">
+            {subError}
           </p>
         )}
 
         {activeTab === 'overview' && (
           <div className="flex flex-col gap-6">
-            {trip.description && (
-              <p className="rounded-2xl border border-border bg-card p-5 text-sm leading-relaxed text-muted-foreground">{trip.description}</p>
-            )}
-            {invitePanel}
-            {peoplePanel}
-            {routePanel}
-            {lifecyclePanel}
-            <section className="rounded-[1.75rem] border border-dashed border-primary/25 bg-secondary/35 p-5 sm:p-6">
-              <p className="font-serif text-xl font-semibold text-primary">Your trip is safely saved.</p>
-              <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
-                Trip details, route, people and shared expenses are synchronised through Firestore.
-              </p>
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Total spent</p>
+                <p className="mt-2 font-serif text-2xl font-semibold text-primary">
+                  {formatMinorAmount(report.summary.totalSpentMinor, trip.baseCurrency)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Expenses</p>
+                <p className="mt-2 font-serif text-2xl font-semibold text-primary">{report.summary.includedExpenseCount}</p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Payments left</p>
+                <p className="mt-2 font-serif text-2xl font-semibold text-primary">{report.plan.length}</p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Route stops</p>
+                <p className="mt-2 font-serif text-2xl font-semibold text-primary">{stops.length}</p>
+              </div>
             </section>
+
+            {trip.description && (
+              <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
+                <p className="eyebrow text-coral-ink">Trip notes</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{trip.description}</p>
+              </section>
+            )}
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className="eyebrow text-coral-ink">Expenses &amp; balances</p>
+                    <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Where things stand</h2>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => changeTab('expenses')}>
+                    Open expenses <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                  </Button>
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {report.summary.includedExpenseCount === 0
+                    ? 'No expenses recorded yet. Add your first shared cost to start tracking balances.'
+                    : report.plan.length > 0
+                      ? `${report.plan.length} ${report.plan.length === 1 ? 'transfer settles' : 'transfers settle'} the group right now.`
+                      : report.summary.reconciled
+                        ? 'Everyone is settled up across all recorded expenses.'
+                        : 'Some ledger entries need attention before settlements can be calculated.'}
+                </p>
+                <Button className="mt-5" variant="outline" onClick={() => changeTab('balances')}>
+                  View balances &amp; settle up <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              </section>
+
+              {trip.inviteCode && isActiveMember && trip.status === 'active' && (
+                <section className="rounded-[1.75rem] border border-primary/15 bg-secondary/45 p-5 shadow-soft sm:p-7">
+                  <p className="eyebrow text-coral-ink">Bring your people along</p>
+                  <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Invite travellers</h2>
+                  <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
+                    Invite friends on TripSplit by their @TripSplitID, or share this WhatsApp link with new travellers.
+                  </p>
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div className="flex min-h-12 flex-1 items-center justify-center rounded-xl border border-primary/15 bg-card px-4">
+                      <span className="font-mono text-xl font-bold tracking-[0.3em] text-primary">{trip.inviteCode}</span>
+                    </div>
+                    <Button type="button" variant="outline" onClick={copyInviteCode}>
+                      {copied === 'code' ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                      {copied === 'code' ? 'Copied' : 'Copy code'}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={copyInviteLink}>
+                      {copied === 'link' ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                      {copied === 'link' ? 'Copied' : 'Copy link'}
+                    </Button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {typeof window !== 'undefined' && (
+                      <a
+                        href={buildWhatsAppShareUrl(trip.name, buildTripInviteLink(window.location.origin, trip.inviteCode))}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(buttonVariants({ size: 'sm' }))}
+                      >
+                        <MessageCircle data-icon="inline-start" aria-hidden="true" />
+                        Share on WhatsApp
+                      </a>
+                    )}
+                    {isAdmin && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => changeTab('people')}>
+                        Find by @TripSplitID <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </section>
+              )}
+            </div>
           </div>
         )}
 
-        {activeTab === 'itinerary' && routePanel}
-
-        {activeTab === 'people' && (
-          <div className="flex flex-col gap-6">
-            {invitePanel}
-            {peoplePanel}
-            {lifecyclePanel}
-          </div>
+        {activeTab === 'itinerary' && (
+          <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
+            <p className="eyebrow text-coral-ink">Your route</p>
+            <h2 className="mt-1 font-serif text-2xl font-semibold text-primary sm:text-3xl">The journey, stop by stop</h2>
+            {stops.length > 0 ? (
+              <ol className="mt-6 space-y-0">
+                {stops.map((stop, index) => {
+                  const mode = stop.modeToNext ? TRAVEL_MODES[stop.modeToNext] : undefined
+                  const ModeIcon = mode?.icon
+                  return (
+                    <li key={stop.id} className="relative flex gap-4 pb-6 last:pb-0">
+                      <div className="flex w-8 shrink-0 flex-col items-center">
+                        <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-primary">{index + 1}</span>
+                        {index < stops.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
+                      </div>
+                      <div className="min-w-0 flex-1 pb-2">
+                        <p className="font-serif text-xl font-semibold text-primary">{stop.name}</p>
+                        {(stop.arrivalAt || stop.departureAt || stop.stayDuration) && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {[
+                              stop.arrivalAt ? `Arrives ${stop.arrivalAt.replace('T', ' ')}` : '',
+                              stop.departureAt ? `Departs ${stop.departureAt.replace('T', ' ')}` : '',
+                              stop.stayDuration ? `Stay: ${stop.stayDuration}` : '',
+                            ].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        {stop.notes && <p className="mt-1 text-sm text-muted-foreground">{stop.notes}</p>}
+                        {mode && ModeIcon && index < stops.length - 1 && (
+                          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-secondary/60 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
+                            <ModeIcon className="size-3.5" aria-hidden="true" /> {mode.label} to next stop
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : (
+              <div className="mt-6 rounded-2xl border border-dashed border-border px-5 py-10 text-center">
+                <p className="font-serif text-xl font-semibold text-primary">No stops added yet</p>
+                <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+                  This journey goes from {trip.origin} to {trip.destination}.
+                </p>
+              </div>
+            )}
+          </section>
         )}
 
         {activeTab === 'expenses' && (
-          ledgerLoading ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> Syncing shared expenses…
-            </div>
-          ) : (
-            <ExpensesTab
-              expenses={expenses}
-              members={workspaceMembers}
-              currency={trip.baseCurrency}
-              readOnly={!activeMember}
-              currentUserId={authUser?.uid}
-              isAdmin={Boolean(isTripAdmin)}
-              onSaveExpenses={() => undefined}
-              onSaveExpense={handleSaveExpense}
-              onDeleteExpense={handleDeleteExpense}
-            />
-          )
+          <ExpensesTab
+            expenses={expenses}
+            members={members}
+            currency={trip.baseCurrency}
+            readOnly={readOnly}
+            readOnlyReason={readOnlyReason}
+            currentUserId={authUser.uid}
+            isAdmin={isAdmin}
+            enforceMembershipEligibility
+            onSaveExpense={handleSaveExpense}
+            onDeleteExpense={handleDeleteExpense}
+          />
         )}
 
         {activeTab === 'balances' && (
-          ledgerLoading ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> Updating group balances…
-            </div>
-          ) : (
-            <BalancesTab
-              report={report}
-              members={workspaceMembers}
-              settlements={settlements}
-              onRecord={handleRecordSettlement}
-              onVoid={handleVoidSettlement}
-              onSelectTab={setActiveTab}
-              currentUserId={authUser?.uid}
-              isAdmin={Boolean(isTripAdmin)}
-              canSettle={Boolean(activeMember)}
-            />
-          )
+          <BalancesTab
+            report={report}
+            members={members}
+            settlements={settlements}
+            readOnly={readOnly}
+            readOnlyReason={readOnlyReason}
+            currentUserId={authUser.uid}
+            isAdmin={isAdmin}
+            onRecord={handleRecordSettlement}
+            onVoid={handleVoidSettlement}
+            onSelectTab={changeTab}
+          />
+        )}
+
+        {activeTab === 'report' && (
+          <ReportTab
+            report={report}
+            members={members}
+            closed={trip.status === 'closed'}
+            onSelectTab={changeTab}
+          />
+        )}
+
+        {activeTab === 'people' && (
+          <PeopleTab
+            members={members}
+            tripId={tripId}
+            tripName={trip.name}
+            inviteCode={trip.inviteCode}
+            currentUserId={authUser.uid}
+            isAdmin={isAdmin}
+            isActiveMember={isActiveMember}
+            isFormerMember={isFormerMember}
+            tripStatus={trip.status}
+            pendingInvitations={pendingInvitations}
+            onRequestLeaveTrip={() => setLeaveDialogOpen(true)}
+          />
         )}
       </main>
+
+      <Dialog open={leaveDialogOpen} onOpenChange={(open) => { if (!leaving) setLeaveDialogOpen(open) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Leave {trip.name}?</DialogTitle>
+            <DialogDescription>
+              You will keep read-only access to the trip’s past expenses and balances, and you won’t be included in new expenses added after you leave.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={leaving} onClick={() => setLeaveDialogOpen(false)}>
+              Stay in trip
+            </Button>
+            <Button type="button" variant="destructive" disabled={leaving} onClick={handleLeaveTrip}>
+              {leaving && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+              {leaving ? 'Leaving…' : 'Leave trip'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

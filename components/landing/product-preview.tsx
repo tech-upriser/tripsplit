@@ -1,14 +1,11 @@
-import { ArrowRight, CalendarDays, Sparkles } from 'lucide-react'
+import { ArrowRight, CalendarDays } from 'lucide-react'
 import Image from 'next/image'
-import Link from 'next/link'
 import { Fragment } from 'react'
 
 import { MemberAvatar } from '@/components/shared/member-avatar'
 import { SectionHeading } from '@/components/shared/section-heading'
-import { buttonVariants } from '@/components/ui/button'
 import { DEMO_TRIP } from '@/lib/demo/rajasthan-trip'
 import { formatMoney } from '@/lib/format'
-import { siteConfig } from '@/lib/site-config'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
 import { cn } from '@/lib/utils'
 
@@ -39,9 +36,6 @@ export function ProductPreview() {
                 className="object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-forest/85 via-forest/25 to-transparent" aria-hidden="true" />
-              <span className="absolute top-4 left-4 rounded-full bg-card/90 px-3 py-1 text-xs font-semibold text-primary backdrop-blur">
-                Illustrative demo data
-              </span>
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-5 md:p-7">
                 <div className="flex flex-col gap-1">
                   <p className="font-serif text-3xl font-semibold text-ivory md:text-4xl">{trip.name}</p>
@@ -156,8 +150,7 @@ export function ProductPreview() {
                 </PreviewBlock>
 
                 <div className="mt-auto flex flex-col gap-3 rounded-2xl bg-surface-strong p-5 text-surface-strong-foreground">
-                  <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-sage uppercase">
-                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  <p className="text-xs font-semibold tracking-wide text-sage uppercase">
                     Suggested settlement · 3 payments
                   </p>
                   <p className="flex items-center gap-2 text-base font-medium">
@@ -175,17 +168,8 @@ export function ProductPreview() {
               </div>
             </div>
           </div>
-          <figcaption className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
-            <span>Sample trip with illustrative figures, shown to preview the product.</span>
-            {siteConfig.demoPreviewMode && (
-              <Link
-                href="/home?preview=trips"
-                className={cn(buttonVariants({ variant: 'outline', size: 'touch' }), 'text-primary')}
-              >
-                Preview App
-                <ArrowRight data-icon="inline-end" aria-hidden="true" />
-              </Link>
-            )}
+          <figcaption className="text-center text-sm text-muted-foreground">
+            Route, travellers, spending and simplified settlements stay in sync inside every trip workspace.
           </figcaption>
         </figure>
       </div>

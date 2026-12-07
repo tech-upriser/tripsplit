@@ -15,8 +15,7 @@ export function Hero() {
     <section aria-labelledby="hero-title" className="relative overflow-hidden">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 pt-8 pb-14 md:px-8 md:pt-14 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-14 lg:pb-24">
         <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-3 duration-700 motion-reduce:animate-none">
-          <p className="eyebrow flex items-center gap-2 text-primary/80">
-            <span className="size-1.5 rounded-full bg-coral" aria-hidden="true" />
+          <p className="eyebrow text-coral-ink">
             Group travel, sorted
           </p>
           <h1
@@ -78,9 +77,6 @@ export function Hero() {
               </p>
               <p className="text-xs text-muted-foreground">Only one payment left to settle</p>
             </div>
-            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground">
-              Fair
-            </span>
           </div>
         </div>
       </div>

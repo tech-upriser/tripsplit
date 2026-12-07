@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, ArrowRight, Loader2, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -37,7 +37,7 @@ export function CreateTripWizard({
   isDemo: boolean
 }) {
   const router = useRouter()
-  const { authUser, authLoading } = useAuthDialog()
+  const { authUser, authLoading, openAuth } = useAuthDialog()
   const activeCreator: DashboardUser = authUser
     ? {
         id: authUser.uid,
@@ -190,13 +190,10 @@ export function CreateTripWizard({
       const result = await tripService.createTrip(toCreateTripInput(draft), activeCreator)
       if (!result.ok) {
         setSubmitError(result.message)
+        if (result.code === 'unauthenticated') openAuth('login')
         return
       }
-      if (result.source === 'live') {
-        router.push(`/trips/${encodeURIComponent(result.tripId)}`)
-      } else {
-        router.push(`/trips/${encodeURIComponent(result.tripId)}?preview=demo`)
-      }
+      router.push(`/trips/${encodeURIComponent(result.tripId)}`)
     } catch {
       setSubmitError('Something went wrong while preparing your trip. Please try again.')
     } finally {
@@ -225,12 +222,6 @@ export function CreateTripWizard({
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {isDemo && (
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/20 bg-secondary/70 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-secondary-foreground sm:text-xs">
-                <span className="size-1.5 rounded-full bg-coral" aria-hidden="true" />
-                Demo Preview
-              </span>
-            )}
             <Link
               href="/home"
               className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -288,8 +279,8 @@ export function CreateTripWizard({
             {stage === 'review' && (
               <TripReview
                 draft={draft}
-                creator={creator}
-                isDemo={!hasLiveAccount && isDemo}
+                creator={activeCreator}
+                isDemo={false}
                 submitting={submitting}
                 submitError={submitError}
                 onEditStep={(step) => goToStage(step)}
@@ -363,9 +354,9 @@ export function CreateTripWizard({
               {submitting ? (
                 <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" />
               ) : (
-                <Sparkles data-icon="inline-start" aria-hidden="true" />
+                <Check data-icon="inline-start" aria-hidden="true" />
               )}
-              {submitting ? 'Saving trip…' : 'Create my trip'}
+              {submitting ? 'Creating trip…' : 'Create my trip'}
             </Button>
           )}
         </div>

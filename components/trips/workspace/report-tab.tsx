@@ -38,7 +38,7 @@ export function ReportTab({
   report: TripReport
   members: TripWorkspaceMember[]
   closed: boolean
-  onSetClosed: (closed: boolean) => void
+  onSetClosed?: (closed: boolean) => void
   onSelectTab: (tab: TripWorkspaceTab) => void
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -62,7 +62,7 @@ export function ReportTab({
               : 'These figures update with every expense. Close the trip when travel is over to lock expenses and settle.'}
           </p>
         </div>
-        {closed ? (
+        {onSetClosed && (closed ? (
           <Button variant="outline" size="touch" data-testid="reopen-trip-button" onClick={() => onSetClosed(false)}>
             <LockOpen data-icon="inline-start" aria-hidden="true" /> Reopen trip
           </Button>
@@ -70,7 +70,7 @@ export function ReportTab({
           <Button size="touch" data-testid="close-trip-button" onClick={() => setConfirmOpen(true)}>
             <Lock data-icon="inline-start" aria-hidden="true" /> Close trip
           </Button>
-        )}
+        ))}
       </section>
 
       {!hasSpending ? (
@@ -125,8 +125,10 @@ export function ReportTab({
                     </li>
                   ))}
                 </ul>
-              ) : (
+              ) : summary.reconciled ? (
                 <p className="text-sm text-muted-foreground" data-testid="report-settled-text">Everyone is settled up. No payments are needed.</p>
+              ) : (
+                <p className="text-sm text-destructive" data-testid="report-unreconciled-text">Payment plan unavailable until flagged ledger entries are resolved.</p>
               )}
               <Button className="mt-5 w-full" variant="outline" data-testid="report-open-balances-button" onClick={() => onSelectTab('balances')}>
                 Record payments in Balances <ArrowRight data-icon="inline-end" aria-hidden="true" />
@@ -150,7 +152,7 @@ export function ReportTab({
               type="button"
               data-testid="close-trip-confirm-button"
               onClick={() => {
-                onSetClosed(true)
+                onSetClosed?.(true)
                 setConfirmOpen(false)
               }}
             >

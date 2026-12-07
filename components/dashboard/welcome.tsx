@@ -4,6 +4,7 @@ import { Plus, Ticket } from 'lucide-react'
 import Link from 'next/link'
 import { useSyncExternalStore } from 'react'
 
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { useJoinTripDialog } from '@/components/dashboard/join-trip-dialog'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -28,13 +29,16 @@ function useGreeting() {
 
 export function Welcome({ firstName }: { firstName: string }) {
   const greeting = useGreeting()
+  const { authUser, userProfile } = useAuthDialog()
   const { openJoinTrip } = useJoinTripDialog()
+  const resolvedFirstName =
+    (userProfile?.displayName || authUser?.displayName)?.trim().split(/\s+/)[0] || firstName
 
   return (
     <section id="top" aria-labelledby="welcome-title" className="flex scroll-mt-24 flex-col gap-5">
       <div className="flex flex-col gap-3">
         <p className="eyebrow text-coral-ink">
-          {greeting}, {firstName}.
+          {greeting}, {resolvedFirstName}.
         </p>
         <h1
           id="welcome-title"

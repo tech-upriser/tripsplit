@@ -9,6 +9,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  type FirestoreError,
 } from 'firebase/firestore'
 
 import { getFirebaseAuth, getFirestoreDb } from '@/lib/firebase/client'
@@ -72,10 +73,10 @@ function mapSettlement(id: string, data: Record<string, unknown>): TripSettlemen
 export function subscribeToTripExpenses(
   tripId: string,
   onNext: (expenses: TripExpense[]) => void,
-  onError: (error: Error) => void,
+  onError: (error: FirestoreError) => void,
 ) {
   const db = getFirestoreDb()
-  if (!db) throw new Error('Cloud Firestore is not configured.')
+  if (!db) throw new Error('Trip expenses are temporarily unavailable. Please try again shortly.')
   return onSnapshot(
     query(collection(db, 'trips', tripId, 'expenses'), orderBy('createdAt', 'desc')),
     (snapshot) => onNext(snapshot.docs.map((item) => mapExpense(item.id, item.data()))),
@@ -89,7 +90,7 @@ export function subscribeToTripSettlements(
   onError: (error: Error) => void,
 ) {
   const db = getFirestoreDb()
-  if (!db) throw new Error('Cloud Firestore is not configured.')
+  if (!db) throw new Error('Trip payments are temporarily unavailable. Please try again shortly.')
   return onSnapshot(
     query(collection(db, 'trips', tripId, 'settlements'), orderBy('createdAt', 'desc')),
     (snapshot) => onNext(snapshot.docs.map((item) => mapSettlement(item.id, item.data()))),

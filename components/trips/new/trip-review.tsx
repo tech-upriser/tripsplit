@@ -2,12 +2,11 @@
 
 import {
   CalendarDays,
+  Check,
   Coins,
-  FlaskConical,
   Loader2,
   MapPin,
   Pencil,
-  Sparkles,
   Users,
 } from 'lucide-react'
 import Image from 'next/image'
@@ -228,16 +227,6 @@ export function TripReview({
         </div>
       </article>
 
-      {isDemo && (
-        <p className="flex items-start gap-2.5 rounded-2xl border border-dashed border-primary/25 bg-secondary/40 px-4 py-3 text-sm leading-relaxed text-secondary-foreground">
-          <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <strong className="font-semibold">Demo Preview.</strong> Your trip will be saved only in this browser so
-            you can open its workspace. It will not be shared with other members or stored in Firebase yet.
-          </span>
-        </p>
-      )}
-
       {submitError && (
         <p role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {submitError}
@@ -249,9 +238,9 @@ export function TripReview({
           {submitting ? (
             <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" />
           ) : (
-            <Sparkles data-icon="inline-start" aria-hidden="true" />
+            <Check data-icon="inline-start" aria-hidden="true" />
           )}
-          {submitting ? 'Saving trip…' : 'Create my trip'}
+          {submitting ? 'Creating trip…' : 'Create my trip'}
         </Button>
       </div>
     </section>

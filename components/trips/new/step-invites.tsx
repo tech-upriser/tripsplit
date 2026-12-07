@@ -3,6 +3,7 @@
 import { Link2, MailPlus, ShieldCheck, Ticket, UserPlus, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { MemberAvatar } from '@/components/shared/member-avatar'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -30,8 +31,11 @@ export function StepInvites({
   onToggleSkip,
 }: StepInvitesProps) {
   const id = useId()
+  const { userProfile } = useAuthDialog()
   const [emailInput, setEmailInput] = useState('')
   const [error, setError] = useState<string>()
+  const creatorName = userProfile?.displayName || creator.displayName
+  const creatorSub = userProfile?.tripSplitId || 'Trip Admin'
 
   function handleAdd() {
     const validationError = validateInviteeEmail(
@@ -53,7 +57,7 @@ export function StepInvites({
           Who&apos;s coming along?
         </h1>
         <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Add companions by email now, or skip this step and share an invite once your group is ready.
+          Note planned companions now, or skip and invite travellers by @TripSplitID, 6-character code, or WhatsApp once your trip is live.
         </p>
       </div>
 
@@ -68,10 +72,10 @@ export function StepInvites({
         </div>
 
         <div className="flex items-center gap-3.5">
-          <MemberAvatar name={creator.displayName} className="size-11" />
+          <MemberAvatar name={creatorName} className="size-11" />
           <div className="min-w-0 flex-1">
-            <p className="truncate font-medium text-foreground">{creator.displayName}</p>
-            <p className="truncate text-sm text-muted-foreground">{creator.email}</p>
+            <p className="truncate font-medium text-foreground">{creatorName}</p>
+            <p className="truncate text-sm text-muted-foreground">{creatorSub}</p>
           </div>
         </div>
       </div>

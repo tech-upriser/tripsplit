@@ -16,6 +16,8 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { authService, type AuthResult } from '@/lib/auth/auth-service'
+import { rememberPreferredTripSplitId } from '@/lib/data/user-profile-repository'
+import { validateTripSplitId } from '@/lib/trips/user-id'
 import {
   PASSWORD_MIN_LENGTH,
   validateEmail,
@@ -27,7 +29,7 @@ import { cn } from '@/lib/utils'
 
 export type AuthMode = 'signup' | 'login' | 'reset'
 
-type FieldName = 'fullName' | 'email' | 'password' | 'confirmPassword'
+type FieldName = 'fullName' | 'tripSplitId' | 'email' | 'password' | 'confirmPassword'
 
 const COPY: Record<AuthMode, { title: string; description: string; submit: string; pending: string }> = {
   signup: {
@@ -82,7 +84,7 @@ function AuthForm({
   onSuccess,
 }: Omit<AuthDialogProps, 'open' | 'onOpenChange'>) {
   const id = useId()
-  const [values, setValues] = useState({ fullName: '', email: '', password: '', confirmPassword: '' })
+  const [values, setValues] = useState({ fullName: '', tripSplitId: '', email: '', password: '', confirmPassword: '' })
   const [errors, setErrors] = useState<FieldErrors<FieldName>>({})
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<AuthResult | null>(null)
@@ -100,7 +102,10 @@ function AuthForm({
 
     const nextErrors: FieldErrors<FieldName> =
       mode === 'signup'
-        ? validateSignUp(values)
+        ? {
+            ...validateSignUp(values),
+            tripSplitId: values.tripSplitId.trim() ? validateTripSplitId(values.tripSplitId) : undefined,
+          }
         : mode === 'login'
           ? validateSignIn(values)
           : { email: validateEmail(values.email) }
@@ -115,6 +120,9 @@ function AuthForm({
     setSubmitting(true)
     try {
       const email = values.email.trim()
+      if (mode === 'signup' && values.tripSplitId.trim()) {
+        rememberPreferredTripSplitId(values.tripSplitId)
+      }
       const response =
         mode === 'signup'
           ? await authService.signUp({ fullName: values.fullName.trim(), email, password: values.password })
@@ -197,11 +205,39 @@ function AuthForm({
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-6">
         <FieldGroup className="gap-5">
           {mode === 'signup' && (
-            <Field data-invalid={!!errors.fullName}>
-              <FieldLabel htmlFor={`${id}-fullName`}>Full name</FieldLabel>
-              <Input {...fieldProps('fullName')} autoComplete="name" placeholder="Riya Sen" />
-              {errorFor('fullName')}
-            </Field>
+            <>
+              <Field data-invalid={!!errors.fullName}>
+                <FieldLabel htmlFor={`${id}-fullName`}>Full name</FieldLabel>
+                <Input {...fieldProps('fullName')} autoComplete="name" placeholder="Riya Sen" />
+                {errorFor('fullName')}
+              </Field>
+
+              <Field data-invalid={!!errors.tripSplitId}>
+                <FieldLabel htmlFor={`${id}-tripSplitId`}>TripSplit ID (optional)</FieldLabel>
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 font-mono text-sm font-semibold text-muted-foreground"
+                  >
+                    @
+                  </span>
+                  <Input
+                    {...fieldProps('tripSplitId')}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="riya_7m2q"
+                    className="h-12 rounded-xl bg-background pr-4 pl-8 font-mono text-base md:text-[0.9375rem]"
+                  />
+                </div>
+                {!errors.tripSplitId && (
+                  <FieldDescription>
+                    Friends can find and invite you with this ID instead of your email. Leave blank to auto-generate.
+                  </FieldDescription>
+                )}
+                {errorFor('tripSplitId')}
+              </Field>
+            </>
           )}
 
           <Field data-invalid={!!errors.email}>

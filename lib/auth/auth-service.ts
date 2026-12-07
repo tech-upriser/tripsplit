@@ -45,8 +45,7 @@ export interface AuthService {
 const NOT_CONFIGURED: AuthResult = {
   ok: false,
   code: 'not-configured',
-  message:
-    'Firebase is not configured in this environment yet. Add the NEXT_PUBLIC_FIREBASE_* values to .env.local and restart the development server.',
+  message: 'Sign-in is temporarily unavailable. Please try again in a moment.',
 }
 
 function toAuthUser(user: User): AuthUser {
@@ -101,20 +100,20 @@ function mapFirebaseError(error: unknown): AuthResult {
       return {
         ok: false,
         code: 'not-configured',
-        message: 'Email/Password sign-in is not enabled in Firebase Authentication. Enable it in the Firebase Console.',
+        message: 'Email and password sign-in is currently unavailable. Please try again later.',
       }
     case 'auth/invalid-api-key':
     case 'auth/configuration-not-found':
       return {
         ok: false,
         code: 'not-configured',
-        message: 'Firebase rejected this configuration. Check the web app values in .env.local.',
+        message: 'Sign-in is temporarily unavailable. Please try again shortly.',
       }
     default:
       return {
         ok: false,
         code: 'unknown',
-        message: 'Firebase could not complete this request. Please try again.',
+        message: 'We could not complete your request. Please try again.',
       }
   }
 }

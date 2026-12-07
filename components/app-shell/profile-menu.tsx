@@ -1,6 +1,6 @@
 'use client'
 
-import { CircleUserRound, Globe, LogOut } from 'lucide-react'
+import { CircleUserRound, Globe, LogIn, LogOut } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -14,7 +14,6 @@ import { cn } from '@/lib/utils'
 
 export function ProfileMenu({
   user,
-  isDemo,
   scenario,
   children,
   triggerClassName,
@@ -22,16 +21,16 @@ export function ProfileMenu({
   align = 'end',
 }: {
   user: DashboardUser
-  isDemo: boolean
+  isDemo?: boolean
   scenario?: DemoScenario
-  children: React.ReactNode
+  children?: React.ReactNode
   triggerClassName?: string
   side?: 'top' | 'bottom' | 'right'
   align?: 'start' | 'center' | 'end'
 }) {
-  const { authUser, authLoading, signOut } = useAuthDialog()
-  const displayName = authUser?.displayName || user.displayName
-  const email = authUser?.email || user.email
+  const { authUser, userProfile, authLoading, openAuth, signOut } = useAuthDialog()
+  const displayName = userProfile?.displayName || authUser?.displayName || user.displayName
+  const secondaryLabel = userProfile?.tripSplitId || (authUser ? 'TripSplit member' : 'Sign in to sync trips')
 
   async function handleSignOut() {
     const result = await signOut()
@@ -47,21 +46,16 @@ export function ProfileMenu({
         )}
         aria-label={`Profile menu for ${displayName}`}
       >
-        {children}
+        {children ?? <MemberAvatar name={displayName} className="size-9" />}
       </PopoverTrigger>
       <PopoverContent side={side} align={align} sideOffset={10} className="w-72 gap-0 rounded-2xl p-0 shadow-lift">
         <div className="flex items-center gap-3 p-4">
           <MemberAvatar name={displayName} className="size-11" />
           <div className="flex min-w-0 flex-col">
             <p className="truncate font-serif text-lg font-semibold text-primary">{displayName}</p>
-            <p className="truncate text-sm text-muted-foreground">{email}</p>
+            <p className="truncate font-mono text-xs text-muted-foreground">{secondaryLabel}</p>
           </div>
         </div>
-        {isDemo && (
-          <p className="mx-4 mb-3 rounded-lg bg-secondary/70 px-3 py-2 text-xs leading-relaxed text-secondary-foreground">
-            Sample trip data is shown here. Your account session is separate from the demo data.
-          </p>
-        )}
         <div className="flex flex-col border-t border-border p-2">
           <Link
             href={navHref('profile', scenario)}
@@ -77,18 +71,27 @@ export function ProfileMenu({
             <Globe className="size-4 text-muted-foreground" aria-hidden="true" />
             Visit public site
           </Link>
-          <button
-            type="button"
-            disabled={!authUser || authLoading}
-            onClick={handleSignOut}
-            className="flex h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
-          >
-            <LogOut className="size-4" aria-hidden="true" />
-            <span className="flex flex-col">
+          {authUser ? (
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={handleSignOut}
+              className="flex h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
+            >
+              <LogOut className="size-4 text-muted-foreground" aria-hidden="true" />
               Sign out
-              {!authUser && <span className="text-xs font-normal">Sign in to enable account actions</span>}
-            </span>
-          </button>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={() => openAuth('login')}
+              className="flex h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
+            >
+              <LogIn className="size-4" aria-hidden="true" />
+              Sign in
+            </button>
+          )}
         </div>
       </PopoverContent>
     </Popover>

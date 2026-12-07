@@ -3,6 +3,7 @@
 import { Plus, Ticket } from 'lucide-react'
 import Link from 'next/link'
 
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { navHref, SECTION_NAV } from '@/components/app-shell/nav-items'
 import { useSectionNav } from '@/components/app-shell/section-nav-provider'
 import { Logo } from '@/components/brand/logo'
@@ -18,13 +19,16 @@ export function AppSidebar({
   scenario,
 }: {
   user: DashboardUser
-  isDemo: boolean
+  isDemo?: boolean
   scenario?: DemoScenario
 }) {
   const { active } = useSectionNav()
+  const { authUser, userProfile } = useAuthDialog()
   const { openJoinTrip } = useJoinTripDialog()
   const homeHref = navHref('home', scenario)
   const profileActive = active === 'profile'
+  const displayName = userProfile?.displayName || authUser?.displayName || user.displayName
+  const subtitle = userProfile?.tripSplitId || 'Profile & account'
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-card lg:flex">
@@ -87,10 +91,10 @@ export function AppSidebar({
             profileActive ? 'bg-secondary text-primary' : 'hover:bg-muted',
           )}
         >
-          <MemberAvatar name={user.displayName} className="size-9" />
+          <MemberAvatar name={displayName} className="size-9" />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-semibold text-foreground">{user.displayName}</span>
-            <span className="truncate text-xs text-muted-foreground">Profile &amp; account</span>
+            <span className="truncate text-sm font-semibold text-foreground">{displayName}</span>
+            <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
           </span>
         </Link>
       </div>

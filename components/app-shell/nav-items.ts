@@ -5,7 +5,7 @@ import type { DemoScenario } from '@/lib/data/dashboard-repository'
 export type SectionNavId = 'home' | 'trips' | 'activity' | 'profile'
 
 export function previewSuffix(scenario?: DemoScenario) {
-  return scenario ? `?preview=${scenario}` : ''
+  return scenario === 'first-time' ? `?preview=${scenario}` : ''
 }
 
 export function navHref(id: SectionNavId, scenario?: DemoScenario) {

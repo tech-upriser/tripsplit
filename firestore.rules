@@ -6,6 +6,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userPath(userId) {
+      return /databases/$(database)/documents/users/$(userId);
+    }
+
+    function publicProfilePath(handle) {
+      return /databases/$(database)/documents/publicProfiles/$(handle);
+    }
+
     function tripPath(tripId) {
       return /databases/$(database)/documents/trips/$(tripId);
     }
@@ -18,28 +26,27 @@ service cloud.firestore {
       return /databases/$(database)/documents/inviteCodes/$(code);
     }
 
+    function invitationPath(invitationId) {
+      return /databases/$(database)/documents/tripInvitations/$(invitationId);
+    }
+
     function isTripMember(tripId) {
       return signedIn()
         && exists(memberPath(tripId, request.auth.uid))
         && get(memberPath(tripId, request.auth.uid)).data.status == 'joined';
     }
 
-    // Former members retain read access to the trip history they helped create.
+    // Active and former members retain read access to the trip history they helped create.
+    // Pending invitees cannot read private trip subcollections before joining.
     function isTripParticipant(tripId) {
       return signedIn()
-        && exists(memberPath(tripId, request.auth.uid));
+        && exists(memberPath(tripId, request.auth.uid))
+        && get(memberPath(tripId, request.auth.uid)).data.status in ['joined', 'left'];
     }
 
     function isTripAdmin(tripId) {
       return isTripMember(tripId)
         && get(memberPath(tripId, request.auth.uid)).data.role == 'admin';
-    }
-
-    function hasActiveInvite(tripId) {
-      return resource.data.inviteCode is string
-        && exists(inviteCodePath(resource.data.inviteCode))
-        && get(inviteCodePath(resource.data.inviteCode)).data.tripId == tripId
-        && get(inviteCodePath(resource.data.inviteCode)).data.status == 'active';
     }
 
     function isTripAdminAfterCreate(tripId) {
@@ -51,19 +58,69 @@ service cloud.firestore {
         && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid;
     }
 
+    function validHandle(handle) {
+      return handle is string && handle.matches('^[a-z][a-z0-9_]{2,23}$');
+    }
+
     function validUserProfile(userId) {
       return request.resource.data.uid == userId
         && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
         && request.resource.data.email is string
         && (
           request.resource.data.photoURL == null
           || request.resource.data.photoURL is string
+        )
+        && (
+          !('handle' in request.resource.data)
+          || (
+            validHandle(request.resource.data.handle)
+            && request.resource.data.tripSplitId == '@' + request.resource.data.handle
+          )
         )
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp
         && request.resource.data.lastLoginAt is timestamp;
     }
 
+    function validTripInvitationPayload(invitationId) {
+      return request.resource.data.keys().hasOnly([
+        'id',
+        'tripId',
+        'tripName',
+        'tripOrigin',
+        'tripDestination',
+        'senderUid',
+        'senderName',
+        'senderTripSplitId',
+        'recipientUid',
+        'recipientName',
+        'recipientTripSplitId',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ])
+        && request.resource.data.id == invitationId
+        && request.resource.data.tripId is string
+        && request.resource.data.tripName is string
+        && request.resource.data.tripName.size() > 0
+        && request.resource.data.tripOrigin is string
+        && request.resource.data.tripDestination is string
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderName is string
+        && request.resource.data.senderTripSplitId is string
+        && request.resource.data.recipientUid is string
+        && request.resource.data.recipientUid != request.auth.uid
+        && request.resource.data.recipientName is string
+        && request.resource.data.recipientTripSplitId is string
+        && invitationId == request.resource.data.tripId + '_' + request.resource.data.recipientUid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    // Private account document: readable and writable only by the account owner.
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
 
@@ -74,6 +131,8 @@ service cloud.firestore {
           'displayName',
           'email',
           'photoURL',
+          'handle',
+          'tripSplitId',
           'createdAt',
           'updatedAt',
           'lastLoginAt'
@@ -82,9 +141,156 @@ service cloud.firestore {
 
       allow update: if signedIn()
         && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'handle',
+          'tripSplitId',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt'
+        ])
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          !('handle' in resource.data)
+          || request.resource.data.handle == resource.data.handle
+        )
+        && (
+          !('tripSplitId' in resource.data)
+          || request.resource.data.tripSplitId == resource.data.tripSplitId
+        )
         && validUserProfile(userId);
+
+      allow delete: if false;
+    }
+
+    // Public discoverable identity index keyed by unique lowercase TripSplit handle.
+    // Supports exact-ID lookup only (no list/enumeration) and strictly forbids email fields.
+    match /publicProfiles/{handle} {
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validHandle(handle)
+        && !exists(publicProfilePath(handle))
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'handle',
+          'tripSplitId',
+          'displayName',
+          'photoURL',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.handle == handle
+        && request.resource.data.tripSplitId == '@' + handle
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && (
+          request.resource.data.photoURL == null
+          || request.resource.data.photoURL is string
+        )
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(userPath(request.auth.uid)).data.handle == handle;
+
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'updatedAt'
+        ])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.handle == resource.data.handle
+        && request.resource.data.tripSplitId == resource.data.tripSplitId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && (
+          request.resource.data.photoURL == null
+          || request.resource.data.photoURL is string
+        )
+        && request.resource.data.updatedAt is timestamp;
+
+      allow delete: if false;
+    }
+
+    // In-app trip invitations keyed deterministically as `{tripId}_{recipientUid}`.
+    match /tripInvitations/{invitationId} {
+      allow get: if signedIn()
+        && (
+          resource.data.recipientUid == request.auth.uid
+          || isTripAdmin(resource.data.tripId)
+        );
+
+      allow list: if signedIn()
+        && (
+          resource.data.recipientUid == request.auth.uid
+          || isTripAdmin(resource.data.tripId)
+        );
+
+      allow create: if signedIn()
+        && validTripInvitationPayload(invitationId)
+        && isTripAdmin(request.resource.data.tripId)
+        && get(tripPath(request.resource.data.tripId)).data.status == 'active'
+        && !exists(memberPath(request.resource.data.tripId, request.resource.data.recipientUid));
+
+      allow update: if (
+        // Trip Admin re-inviting a user whose prior invitation was declined or cancelled.
+        signedIn()
+        && isTripAdmin(resource.data.tripId)
+        && get(tripPath(resource.data.tripId)).data.status == 'active'
+        && resource.data.status in ['declined', 'cancelled']
+        && validTripInvitationPayload(invitationId)
+        && request.resource.data.tripId == resource.data.tripId
+        && request.resource.data.recipientUid == resource.data.recipientUid
+        && !exists(memberPath(resource.data.tripId, resource.data.recipientUid))
+      ) || (
+        // Trip Admin cancelling a pending invitation.
+        signedIn()
+        && isTripAdmin(resource.data.tripId)
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'updatedAt'
+        ])
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.updatedAt is timestamp
+      ) || (
+        // Recipient declining a pending invitation.
+        signedIn()
+        && resource.data.recipientUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'updatedAt'
+        ])
+        && request.resource.data.status == 'declined'
+        && request.resource.data.updatedAt is timestamp
+      ) || (
+        // Recipient accepting a pending invitation atomically with membership + trip update.
+        signedIn()
+        && resource.data.recipientUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && get(tripPath(resource.data.tripId)).data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'updatedAt'
+        ])
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(memberPath(resource.data.tripId, request.auth.uid)).data.userId == request.auth.uid
+        && getAfter(memberPath(resource.data.tripId, request.auth.uid)).data.role == 'member'
+        && getAfter(memberPath(resource.data.tripId, request.auth.uid)).data.status == 'joined'
+        && request.auth.uid in getAfter(tripPath(resource.data.tripId)).data.memberIds
+      );
 
       allow delete: if false;
     }
@@ -94,15 +300,13 @@ service cloud.firestore {
         && (
           resource.data.createdBy == request.auth.uid
           || isTripParticipant(tripId)
-          || hasActiveInvite(tripId)
         );
 
-      // Keep owner and joined-member queries independently provable by Firestore.
       allow list: if signedIn()
-        && resource.data.createdBy == request.auth.uid;
-
-      allow list: if signedIn()
-        && request.auth.uid in resource.data.memberIds;
+        && (
+          resource.data.createdBy == request.auth.uid
+          || (resource.data.memberIds is list && request.auth.uid in resource.data.memberIds)
+        );
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
@@ -173,10 +377,10 @@ service cloud.firestore {
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.createdBy == request.auth.uid
       ) || (
-        // An invited user may join only by creating their own membership
-        // and atomically adding themselves to the trip member list.
+        // An invited user may join an active trip via an active 6-char invite code OR
+        // via a pending in-app invitation, atomically adding themselves once.
         signedIn()
-        && resource.data.inviteCode is string
+        && resource.data.status == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'memberIds',
           'memberCount',
@@ -192,10 +396,29 @@ service cloud.firestore {
         && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
         && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'member'
         && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined'
-        && getAfter(memberPath(tripId, request.auth.uid)).data.inviteCode == resource.data.inviteCode
+        && (
+          (
+            resource.data.inviteCode is string
+            && exists(inviteCodePath(resource.data.inviteCode))
+            && get(inviteCodePath(resource.data.inviteCode)).data.tripId == tripId
+            && get(inviteCodePath(resource.data.inviteCode)).data.status == 'active'
+            && getAfter(memberPath(tripId, request.auth.uid)).data.inviteCode == resource.data.inviteCode
+          )
+          ||
+          (
+            exists(invitationPath(tripId + '_' + request.auth.uid))
+            && get(invitationPath(tripId + '_' + request.auth.uid)).data.tripId == tripId
+            && get(invitationPath(tripId + '_' + request.auth.uid)).data.recipientUid == request.auth.uid
+            && get(invitationPath(tripId + '_' + request.auth.uid)).data.status == 'pending'
+            && getAfter(invitationPath(tripId + '_' + request.auth.uid)).data.status == 'accepted'
+            && getAfter(memberPath(tripId, request.auth.uid)).data.invitationId == tripId + '_' + request.auth.uid
+          )
+        )
       ) || (
-        // A non-admin may leave; preserve memberIds for historical access.
+        // An active non-admin may leave once; preserve memberIds for historical access.
         signedIn()
+        && isTripMember(tripId)
+        && get(memberPath(tripId, request.auth.uid)).data.role == 'member'
         && resource.data.status == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'memberCount',
@@ -210,8 +433,8 @@ service cloud.firestore {
         && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'left'
         && getAfter(memberPath(tripId, request.auth.uid)).data.leftAt is timestamp
       ) || (
-        // Active members may bump only the trip ledger version atomically
-        // with an expense or settlement mutation.
+        // Active members bump the shared ledger version in the same transaction
+        // as every expense or settlement mutation.
         signedIn()
         && isTripMember(tripId)
         && resource.data.status == 'active'
@@ -229,15 +452,20 @@ service cloud.firestore {
           && memberId == request.auth.uid
           && (
             (
+              // Trip creator joining as Admin on trip creation.
               request.resource.data.keys().hasOnly([
                 'userId',
                 'name',
                 'email',
+                'tripSplitId',
                 'role',
                 'status',
                 'joinedAt'
               ])
               && request.resource.data.userId == request.auth.uid
+              && request.resource.data.name is string
+              && (!('email' in request.resource.data) || request.resource.data.email is string)
+              && (!('tripSplitId' in request.resource.data) || request.resource.data.tripSplitId is string)
               && request.resource.data.role == 'admin'
               && request.resource.data.status == 'joined'
               && request.resource.data.joinedAt is timestamp
@@ -245,16 +473,21 @@ service cloud.firestore {
             )
             ||
             (
+              // Member joining via active 6-character invite code (email optional for legacy compatibility).
               request.resource.data.keys().hasOnly([
                 'userId',
                 'name',
                 'email',
+                'tripSplitId',
                 'role',
                 'status',
                 'joinedAt',
                 'inviteCode'
               ])
               && request.resource.data.userId == request.auth.uid
+              && request.resource.data.name is string
+              && (!('email' in request.resource.data) || request.resource.data.email is string)
+              && (!('tripSplitId' in request.resource.data) || request.resource.data.tripSplitId is string)
               && request.resource.data.role == 'member'
               && request.resource.data.status == 'joined'
               && request.resource.data.joinedAt is timestamp
@@ -262,12 +495,45 @@ service cloud.firestore {
               && exists(inviteCodePath(request.resource.data.inviteCode))
               && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
               && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
+              && get(tripPath(tripId)).data.status == 'active'
+              && !(request.auth.uid in get(tripPath(tripId)).data.memberIds)
+              && request.auth.uid in getAfter(tripPath(tripId)).data.memberIds
+            )
+            ||
+            (
+              // Member joining by accepting a pending in-app invitation (strictly no email stored).
+              request.resource.data.keys().hasOnly([
+                'userId',
+                'name',
+                'tripSplitId',
+                'role',
+                'status',
+                'joinedAt',
+                'invitationId'
+              ])
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.name is string
+              && (!('tripSplitId' in request.resource.data) || request.resource.data.tripSplitId is string)
+              && request.resource.data.role == 'member'
+              && request.resource.data.status == 'joined'
+              && request.resource.data.joinedAt is timestamp
+              && request.resource.data.invitationId == tripId + '_' + request.auth.uid
+              && exists(invitationPath(request.resource.data.invitationId))
+              && get(invitationPath(request.resource.data.invitationId)).data.tripId == tripId
+              && get(invitationPath(request.resource.data.invitationId)).data.recipientUid == request.auth.uid
+              && get(invitationPath(request.resource.data.invitationId)).data.status == 'pending'
+              && getAfter(invitationPath(request.resource.data.invitationId)).data.status == 'accepted'
+              && get(tripPath(tripId)).data.status == 'active'
+              && !(request.auth.uid in get(tripPath(tripId)).data.memberIds)
+              && request.auth.uid in getAfter(tripPath(tripId)).data.memberIds
             )
           );
+
         allow update: if signedIn()
           && memberId == request.auth.uid
           && resource.data.role == 'member'
           && resource.data.status == 'joined'
+          && get(tripPath(tripId)).data.status == 'active'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status',
             'leftAt',
@@ -277,6 +543,7 @@ service cloud.firestore {
           && request.resource.data.leftAt is timestamp
           && request.resource.data.updatedAt is timestamp
           && getAfter(tripPath(tripId)).data.memberCount == get(tripPath(tripId)).data.memberCount - 1
+          && getAfter(tripPath(tripId)).data.memberCount >= 1
           && getAfter(tripPath(tripId)).data.updatedAt is timestamp;
 
         allow delete: if false;
@@ -302,6 +569,7 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+
       match /expenses/{expenseId} {
         allow get, list: if isTripParticipant(tripId);
 
@@ -331,6 +599,7 @@ service cloud.firestore {
           && request.resource.data.title.size() > 0
           && request.resource.data.amountMinor is int
           && request.resource.data.amountMinor > 0
+          && request.resource.data.amountMinor <= 9007199254740991
           && request.resource.data.currency == get(tripPath(tripId)).data.baseCurrency
           && request.resource.data.category in ['stay', 'food', 'transport', 'activities', 'shopping', 'other']
           && request.resource.data.paidByMemberId in get(tripPath(tripId)).data.memberIds
@@ -384,6 +653,7 @@ service cloud.firestore {
           && request.resource.data.title.size() > 0
           && request.resource.data.amountMinor is int
           && request.resource.data.amountMinor > 0
+          && request.resource.data.amountMinor <= 9007199254740991
           && request.resource.data.currency == get(tripPath(tripId)).data.baseCurrency
           && request.resource.data.category in ['stay', 'food', 'transport', 'activities', 'shopping', 'other']
           && request.resource.data.paidByMemberId in get(tripPath(tripId)).data.memberIds
@@ -436,9 +706,11 @@ service cloud.firestore {
           && request.resource.data.fromMemberId != request.resource.data.toMemberId
           && request.resource.data.amountMinor is int
           && request.resource.data.amountMinor > 0
+          && request.resource.data.amountMinor <= 9007199254740991
           && request.resource.data.currency == get(tripPath(tripId)).data.baseCurrency
           && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
           && request.resource.data.status == 'recorded'
+          && (!('notes' in request.resource.data) || request.resource.data.notes is string)
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time
           && request.resource.data.createdBy == request.auth.uid

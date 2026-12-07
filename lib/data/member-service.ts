@@ -20,7 +20,7 @@ export async function leaveTrip(tripId: string): Promise<LeaveTripResult> {
   const db = getFirestoreDb()
 
   if (!user || !db) {
-    return { ok: false, code: 'not-configured', message: 'Sign in and configure Firebase before leaving a trip.' }
+    return { ok: false, code: 'not-configured', message: 'Sign in before leaving this trip.' }
   }
 
   try {
@@ -80,7 +80,7 @@ export async function leaveTrip(tripId: string): Promise<LeaveTripResult> {
       return {
         ok: false,
         code: 'permission-denied',
-        message: 'Firestore denied this request. Deploy the latest firestore.rules file and try again.',
+        message: 'You do not have permission to leave this trip right now. Refresh and try again.',
       }
     }
 

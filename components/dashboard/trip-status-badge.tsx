@@ -13,14 +13,11 @@ export function TripStatusBadge({ phase, className }: { phase: TripPhase; classN
   return (
     <span
       className={cn(
-        'inline-flex h-6 w-fit items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
+        'inline-flex h-6 w-fit items-center rounded-full px-2.5 text-xs font-semibold',
         TONES[phase],
         className,
       )}
     >
-      {phase === 'in-progress' && (
-        <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-forest motion-reduce:animate-none" />
-      )}
       {PHASE_LABELS[phase]}
     </span>
   )
