@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
 
 import { DashboardShell } from '@/components/app-shell/dashboard-shell'
-import { FirstTripEmptyState } from '@/components/dashboard/first-trip-empty-state'
-import { JourneysSection } from '@/components/dashboard/journeys-section'
+import { LocalDemoJourneys } from '@/components/dashboard/local-demo-journeys'
 import { buildDashboardView, getDashboardData, type DemoScenario } from '@/lib/data/dashboard-repository'
+import { toDateKey } from '@/lib/dashboard/dates'
 import { normalizeInviteCode, validateInviteCode } from '@/lib/validation/invite'
 
 export const metadata: Metadata = {
@@ -26,7 +26,7 @@ export default async function TripsPage({
 
   return (
     <DashboardShell view={view} scenario={scenario} basePath="/trips" inviteCode={inviteCode}>
-      {view.hasTrips ? <JourneysSection journeys={view.allJourneys} headingAs="h1" /> : <FirstTripEmptyState />}
+      <LocalDemoJourneys initialJourneys={view.allJourneys} today={toDateKey(now)} />
     </DashboardShell>
   )
 }

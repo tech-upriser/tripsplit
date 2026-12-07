@@ -1,27 +1,129 @@
 import type { DashboardUser } from '@/lib/types/dashboard'
-import type { CreateTripInput } from '@/lib/types/trip'
+import type { TripExpense } from '@/lib/types/expense'
+import type { CreateTripInput, TripWorkspaceMember } from '@/lib/types/trip'
 
 const STORAGE_KEY = 'tripsplit:demo-trips:v1'
 
 export interface StoredDemoTrip {
   id: string
   createdAt: string
+  updatedAt?: string
   createdBy: Pick<DashboardUser, 'id' | 'displayName' | 'email'>
   trip: CreateTripInput
+  members: TripWorkspaceMember[]
+  expenses: TripExpense[]
 }
 
-function isStoredDemoTrip(value: unknown): value is StoredDemoTrip {
+function nameFromEmail(email: string) {
+  const localPart = email.split('@')[0] ?? email
+  const words = localPart.replace(/[._-]+/g, ' ').trim()
+  return words.replace(/\b\w/g, (letter) => letter.toUpperCase()) || email
+}
+
+function isWorkspaceMember(value: unknown): value is TripWorkspaceMember {
   if (!value || typeof value !== 'object') return false
+  const member = value as Partial<TripWorkspaceMember>
+  return (
+    typeof member.id === 'string' &&
+    typeof member.name === 'string' &&
+    typeof member.email === 'string' &&
+    (member.role === 'admin' || member.role === 'member') &&
+    (member.status === 'joined' || member.status === 'pending-invite')
+  )
+}
+
+function isTripExpense(value: unknown): value is TripExpense {
+  if (!value || typeof value !== 'object') return false
+  const expense = value as Partial<TripExpense>
+  return (
+    typeof expense.id === 'string' &&
+    typeof expense.title === 'string' &&
+    typeof expense.amountMinor === 'number' &&
+    Number.isSafeInteger(expense.amountMinor) &&
+    typeof expense.currency === 'string' &&
+    typeof expense.paidByMemberId === 'string' &&
+    Array.isArray(expense.splits)
+  )
+}
+
+/** Convert older v1 records to the current shape without discarding their trip. */
+function normalizeStoredDemoTrip(value: unknown): StoredDemoTrip | undefined {
+  if (!value || typeof value !== 'object') return undefined
 
   const candidate = value as Partial<StoredDemoTrip>
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.createdAt === 'string' &&
-    !!candidate.createdBy &&
-    !!candidate.trip &&
-    typeof candidate.trip.name === 'string' &&
-    Array.isArray(candidate.trip.stops)
-  )
+  const creator = candidate.createdBy
+  const trip = candidate.trip
+  if (
+    typeof candidate.id !== 'string' ||
+    typeof candidate.createdAt !== 'string' ||
+    !creator ||
+    typeof creator.id !== 'string' ||
+    typeof creator.displayName !== 'string' ||
+    typeof creator.email !== 'string' ||
+    !trip ||
+    typeof trip.name !== 'string' ||
+    !Array.isArray(trip.stops)
+  ) {
+    return undefined
+  }
+
+  const inviteEmails = Array.isArray(trip.inviteEmails) ? trip.inviteEmails : []
+  const storedMembers = Array.isArray(candidate.members)
+    ? candidate.members.filter(isWorkspaceMember)
+    : []
+  const members =
+    storedMembers.length > 0
+      ? storedMembers
+      : [
+          {
+            id: creator.id,
+            name: creator.displayName,
+            email: creator.email,
+            role: 'admin' as const,
+            status: 'joined' as const,
+            joinedAt: candidate.createdAt,
+          },
+          ...inviteEmails
+            .filter((email): email is string => typeof email === 'string')
+            .map((email, index) => ({
+              id: `invite-${index}-${email.toLowerCase()}`,
+              name: nameFromEmail(email),
+              email,
+              role: 'member' as const,
+              status: 'pending-invite' as const,
+            })),
+        ]
+
+  return {
+    id: candidate.id,
+    createdAt: candidate.createdAt,
+    updatedAt: typeof candidate.updatedAt === 'string' ? candidate.updatedAt : candidate.createdAt,
+    createdBy: {
+      id: creator.id,
+      displayName: creator.displayName,
+      email: creator.email,
+    },
+    trip: {
+      ...trip,
+      inviteEmails: inviteEmails.filter((email): email is string => typeof email === 'string'),
+    } as CreateTripInput,
+    members,
+    expenses: Array.isArray(candidate.expenses) ? candidate.expenses.filter(isTripExpense) : [],
+  }
+}
+
+function writeStoredDemoTrips(records: StoredDemoTrip[]) {
+  if (typeof window === 'undefined') {
+    throw new Error('Demo trips can only be saved in a browser.')
+  }
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+  } catch {
+    throw new Error(
+      'This browser could not save the demo trip. Check available site storage and try again.',
+    )
+  }
 }
 
 /**
@@ -36,7 +138,9 @@ export function listStoredDemoTrips(): StoredDemoTrip[] {
     if (!raw) return []
 
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(isStoredDemoTrip) : []
+    return Array.isArray(parsed)
+      ? parsed.map(normalizeStoredDemoTrip).filter((record): record is StoredDemoTrip => Boolean(record))
+      : []
   } catch {
     return []
   }
@@ -50,30 +154,58 @@ export function saveDemoTrip(
     throw new Error('Demo trips can only be saved in a browser.')
   }
 
+  const now = new Date().toISOString()
   const id = `demo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const record: StoredDemoTrip = {
     id,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
     createdBy: {
       id: creator.id,
       displayName: creator.displayName,
       email: creator.email,
     },
     trip,
+    members: [
+      {
+        id: creator.id,
+        name: creator.displayName,
+        email: creator.email,
+        role: 'admin',
+        status: 'joined',
+        joinedAt: now,
+      },
+      ...trip.inviteEmails.map((email, index) => ({
+        id: `invite-${index}-${email.toLowerCase()}`,
+        name: nameFromEmail(email),
+        email,
+        role: 'member' as const,
+        status: 'pending-invite' as const,
+      })),
+    ],
+    expenses: [],
   }
 
-  const existing = listStoredDemoTrips()
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([record, ...existing]))
-  } catch {
-    throw new Error(
-      'This browser could not save the demo trip. Check available site storage and try again.',
-    )
-  }
-
+  writeStoredDemoTrips([record, ...listStoredDemoTrips()])
   return record
 }
 
 export function getStoredDemoTrip(tripId: string): StoredDemoTrip | undefined {
   return listStoredDemoTrips().find((record) => record.id === tripId)
+}
+
+export function updateStoredDemoTrip(
+  tripId: string,
+  updater: (current: StoredDemoTrip) => StoredDemoTrip,
+): StoredDemoTrip {
+  const records = listStoredDemoTrips()
+  const current = records.find((record) => record.id === tripId)
+  if (!current) throw new Error('This trip is no longer available in this browser.')
+
+  const updated = {
+    ...updater(current),
+    updatedAt: new Date().toISOString(),
+  }
+  writeStoredDemoTrips(records.map((record) => (record.id === tripId ? updated : record)))
+  return updated
 }

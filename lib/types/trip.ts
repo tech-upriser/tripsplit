@@ -7,6 +7,17 @@
 export type TravelMode = 'car' | 'bus' | 'train' | 'flight' | 'bike' | 'walk'
 
 export type MemberRole = 'admin' | 'member'
+export type TripMemberStatus = 'joined' | 'pending-invite'
+
+export interface TripWorkspaceMember {
+  id: string
+  name: string
+  email: string
+  role: MemberRole
+  status: TripMemberStatus
+  /** ISO timestamp the member joined. Pending invitees do not have this yet. */
+  joinedAt?: string
+}
 
 export type ExpenseCategory =
   | 'stay'
