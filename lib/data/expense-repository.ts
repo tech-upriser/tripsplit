@@ -146,7 +146,7 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
       existingData !== null &&
       overrides.length === priorOverrides.length &&
       overrides.every((id) => priorOverrides.includes(id))
-    if (overrides.length > 0 && !isAdmin && !preservesPriorAdminOverride) {
+    if (!isAdmin && (overrides.length > 0 || priorOverrides.length > 0) && !preservesPriorAdminOverride) {
       throw new Error('Only the Trip Admin can add or change a fixed-expense override.')
     }
     const splitMemberIds = expense.splits.map((split) => split.memberId)

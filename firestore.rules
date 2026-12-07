@@ -381,8 +381,7 @@ service cloud.firestore {
           && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}
           && request.resource.data.includedMemberIdsOverride.hasOnly(request.resource.data.participantIds)
           && (
-            request.resource.data.includedMemberIdsOverride.size() == 0
-            || isTripAdmin(tripId)
+            isTripAdmin(tripId)
             || request.resource.data.includedMemberIdsOverride == resource.data.includedMemberIdsOverride
           );
 
