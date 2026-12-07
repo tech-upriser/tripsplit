@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowLeft, CalendarDays, Coins, LoaderCircle, MapPin, Users } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, Coins, Copy, LoaderCircle, MapPin, Users } from 'lucide-react'
 import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
 
 import { Logo } from '@/components/brand/logo'
@@ -34,7 +34,18 @@ interface LiveTripRecord {
   cover?: { src: string; alt: string }
   createdByName: string
   status: 'active' | 'closed'
+  inviteCode: string
+  memberCount: number
 }
+
+interface LiveTripMember {
+  id: string
+  name: string
+  email: string
+  role: string
+  joinedAt?: string
+}
+
 
 function dateLabel(value: string) {
   if (!value) return 'Date not set'
@@ -48,6 +59,8 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
   const [trip, setTrip] = useState<LiveTripRecord | null>(null)
   const [stops, setStops] = useState<LiveTripStop[]>([])
   const [member, setMember] = useState<{ name: string; role: string } | null>(null)
+  const [members, setMembers] = useState<LiveTripMember[]>([])
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -91,6 +104,8 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
               : undefined,
           createdByName: typeof data.createdByName === 'string' ? data.createdByName : 'Trip organiser',
           status: data.status === 'closed' ? 'closed' : 'active',
+          inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : '',
+          memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
         })
         setError('')
         setLoading(false)
@@ -132,6 +147,29 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
         setError('Your trip was found, but its route could not be loaded.')
       },
     )
+    const membersQuery = query(collection(db, 'trips', tripId, 'members'), orderBy('joinedAt', 'asc'))
+    const unsubscribeMembers = onSnapshot(
+      membersQuery,
+      (snapshot) => {
+        setMembers(snapshot.docs.map((memberDoc) => {
+          const data = memberDoc.data()
+          const joinedAt = data.joinedAt && typeof data.joinedAt.toDate === 'function'
+            ? data.joinedAt.toDate().toISOString()
+            : undefined
+          return {
+            id: memberDoc.id,
+            name: typeof data.name === 'string' ? data.name : 'Traveller',
+            email: typeof data.email === 'string' ? data.email : '',
+            role: typeof data.role === 'string' ? data.role : 'member',
+            joinedAt,
+          }
+        }))
+      },
+      (snapshotError) => {
+        console.error('Could not load TripSplit members.', snapshotError)
+        setError('Your trip was found, but its traveller list could not be loaded.')
+      },
+    )
     const unsubscribeMember = onSnapshot(
       doc(db, 'trips', tripId, 'members', authUser.uid),
       (snapshot) => {
@@ -149,8 +187,33 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
       unsubscribeTrip()
       unsubscribeStops()
       unsubscribeMember()
+      unsubscribeMembers()
     }
   }, [tripId, authUser, authLoading])
+
+
+  async function copyInviteCode() {
+    if (!trip?.inviteCode) return
+    try {
+      await navigator.clipboard.writeText(trip.inviteCode)
+      setCopied('code')
+      window.setTimeout(() => setCopied(null), 1800)
+    } catch {
+      setError('Could not copy the code. You can select and copy it manually.')
+    }
+  }
+
+  async function copyInviteLink() {
+    if (!trip?.inviteCode) return
+    const link = `${window.location.origin}/home?join=${encodeURIComponent(trip.inviteCode)}`
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied('link')
+      window.setTimeout(() => setCopied(null), 1800)
+    } catch {
+      setError('Could not copy the invitation link. You can share the six-character code instead.')
+    }
+  }
 
   if (loading || authLoading) {
     return (
@@ -221,6 +284,76 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
           </div>
         </section>
 
+
+        {trip.inviteCode && (
+          <section className="rounded-[1.75rem] border border-primary/15 bg-secondary/45 p-5 shadow-soft sm:p-7">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Users className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="eyebrow text-coral-ink">Bring your people along</p>
+                <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Invite your travellers</h2>
+                <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
+                  Share this private code or link. Friends need a TripSplit account to join.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="flex min-h-14 flex-1 items-center justify-center rounded-xl border border-primary/15 bg-card px-4">
+                <span className="font-mono text-2xl font-bold tracking-[0.35em] text-primary">{trip.inviteCode}</span>
+              </div>
+              <button
+                type="button"
+                onClick={copyInviteCode}
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-primary hover:bg-muted"
+              >
+                {copied === 'code' ? <Check className="size-4" /> : <Copy className="size-4" />}
+                {copied === 'code' ? 'Code copied' : 'Copy code'}
+              </button>
+              <button
+                type="button"
+                onClick={copyInviteLink}
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                {copied === 'link' ? <Check className="size-4" /> : <Copy className="size-4" />}
+                {copied === 'link' ? 'Link copied' : 'Copy invite link'}
+              </button>
+            </div>
+          </section>
+        )}
+
+        <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="eyebrow text-coral-ink">The group</p>
+              <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Travellers</h2>
+            </div>
+            <span className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-primary">
+              {members.length} joined
+            </span>
+          </div>
+          <ul className="mt-5 divide-y divide-border">
+            {members.map((person) => (
+              <li key={person.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <MemberAvatar name={person.name} className="size-10" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">{person.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{person.email}</p>
+                  {person.joinedAt && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Joined {new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(person.joinedAt))}
+                    </p>
+                  )}
+                </div>
+                {person.role === 'admin' && (
+                  <span className="rounded-full bg-secondary px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">Admin</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {trip.description && (
           <p className="rounded-2xl border border-border bg-card p-5 text-sm leading-relaxed text-muted-foreground">{trip.description}</p>
         )}
@@ -261,7 +394,7 @@ export function LiveTripWorkspace({ tripId }: { tripId: string }) {
         <section className="rounded-[1.75rem] border border-dashed border-primary/25 bg-secondary/35 p-5 sm:p-6">
           <p className="font-serif text-xl font-semibold text-primary">Your trip is safely saved.</p>
           <p className="mt-1 text-sm leading-relaxed text-secondary-foreground">
-            This milestone saves your trip, creator membership and route to Firestore. Invitations, collaborative edits and expense tracking will connect in the next milestones.
+            Your trip, route and traveller list are saved in Firestore. Friends can join with the code above. Shared itinerary editing and expense tracking are coming in the next milestones.
           </p>
         </section>
       </main>

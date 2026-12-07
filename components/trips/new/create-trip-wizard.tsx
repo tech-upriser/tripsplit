@@ -193,7 +193,7 @@ export function CreateTripWizard({
         return
       }
       if (result.source === 'live') {
-        router.push('/trips?created=1')
+        router.push(`/trips/${encodeURIComponent(result.tripId)}`)
       } else {
         router.push(`/trips/${encodeURIComponent(result.tripId)}?preview=demo`)
       }

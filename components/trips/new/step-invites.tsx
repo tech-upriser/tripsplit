@@ -110,7 +110,7 @@ export function StepInvites({
             <FieldError id={`${id}-invite-error`}>{error}</FieldError>
           ) : (
             <FieldDescription id={`${id}-invite-hint`}>
-              No emails are sent until backend delivery is connected. You can always add more people later.
+              Adding an email records it as a planned invitee. You can share the trip's join code after creating it.
             </FieldDescription>
           )}
         </Field>
@@ -173,13 +173,12 @@ export function StepInvites({
           Shareable invite link &amp; 6-character code
         </p>
         <p className="leading-relaxed">
-          Once Firebase &amp; Firestore are connected, TripSplit will automatically generate a shareable invite link
-          and a unique six-character join code so friends can hop into this trip anytime — even if they join mid-journey.
+          After you create the trip, TripSplit generates a unique six-character code and shareable link. Friends can sign in and join with either one.
         </p>
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 font-mono tracking-widest">
             <Link2 className="size-3.5" aria-hidden="true" />
-            Ready after Firebase setup
+            Code appears after creation
           </span>
         </div>
       </div>

@@ -6,16 +6,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function userProfilePath(userId) {
-      return /databases/$(database)/documents/users/$(userId);
-    }
-
     function tripPath(tripId) {
       return /databases/$(database)/documents/trips/$(tripId);
     }
 
     function memberPath(tripId, userId) {
       return /databases/$(database)/documents/trips/$(tripId)/members/$(userId);
+    }
+
+    function inviteCodePath(code) {
+      return /databases/$(database)/documents/inviteCodes/$(code);
     }
 
     function isTripMember(tripId) {
@@ -27,6 +27,13 @@ service cloud.firestore {
     function isTripAdmin(tripId) {
       return isTripMember(tripId)
         && get(memberPath(tripId, request.auth.uid)).data.role == 'admin';
+    }
+
+    function hasActiveInvite(tripId) {
+      return resource.data.inviteCode is string
+        && exists(inviteCodePath(resource.data.inviteCode))
+        && get(inviteCodePath(resource.data.inviteCode)).data.tripId == tripId
+        && get(inviteCodePath(resource.data.inviteCode)).data.status == 'active';
     }
 
     function isTripAdminAfterCreate(tripId) {
@@ -77,11 +84,14 @@ service cloud.firestore {
     }
 
     match /trips/{tripId} {
-      allow get, list: if signedIn()
+      allow get: if signedIn()
         && (
           resource.data.createdBy == request.auth.uid
           || isTripMember(tripId)
+          || hasActiveInvite(tripId)
         );
+
+      allow list: if signedIn() && request.auth.uid in resource.data.memberIds;
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
@@ -95,6 +105,8 @@ service cloud.firestore {
           'cover',
           'route',
           'plannedInviteEmails',
+          'inviteCode',
+          'memberIds',
           'createdBy',
           'createdByName',
           'createdByEmail',
@@ -113,6 +125,11 @@ service cloud.firestore {
         && request.resource.data.baseCurrency is string
         && request.resource.data.route is list
         && request.resource.data.plannedInviteEmails is list
+        && request.resource.data.inviteCode is string
+        && request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$')
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.size() == 1
+        && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.status == 'active'
         && request.resource.data.itineraryStatus == 'draft'
         && request.resource.data.memberCount == 1
@@ -120,32 +137,75 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp
         && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
         && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'admin'
-        && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined';
+        && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined'
+        && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
+        && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.createdBy == request.auth.uid
+        && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active';
 
-      allow update, delete: if false;
+      allow update: if signedIn()
+        && resource.data.inviteCode is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberIds',
+          'memberCount',
+          'updatedAt'
+        ])
+        && resource.data.memberIds is list
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && !(request.auth.uid in resource.data.memberIds)
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.memberCount == resource.data.memberCount + 1
+        && request.resource.data.updatedAt is timestamp
+        && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
+        && getAfter(memberPath(tripId, request.auth.uid)).data.role == 'member'
+        && getAfter(memberPath(tripId, request.auth.uid)).data.status == 'joined'
+        && getAfter(memberPath(tripId, request.auth.uid)).data.inviteCode == resource.data.inviteCode;
+
+      allow delete: if false;
 
       match /members/{memberId} {
-        allow get, list: if signedIn()
-          && (
-            memberId == request.auth.uid
-            || isTripAdmin(tripId)
-          );
+        allow get, list: if isTripMember(tripId);
 
         allow create: if signedIn()
           && memberId == request.auth.uid
-          && request.resource.data.keys().hasOnly([
-            'userId',
-            'name',
-            'email',
-            'role',
-            'status',
-            'joinedAt'
-          ])
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.role == 'admin'
-          && request.resource.data.status == 'joined'
-          && request.resource.data.joinedAt is timestamp
-          && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid;
+          && (
+            (
+              request.resource.data.keys().hasOnly([
+                'userId',
+                'name',
+                'email',
+                'role',
+                'status',
+                'joinedAt'
+              ])
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.role == 'admin'
+              && request.resource.data.status == 'joined'
+              && request.resource.data.joinedAt is timestamp
+              && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid
+            )
+            ||
+            (
+              request.resource.data.keys().hasOnly([
+                'userId',
+                'name',
+                'email',
+                'role',
+                'status',
+                'joinedAt',
+                'inviteCode'
+              ])
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.role == 'member'
+              && request.resource.data.status == 'joined'
+              && request.resource.data.joinedAt is timestamp
+              && request.resource.data.inviteCode is string
+              && exists(inviteCodePath(request.resource.data.inviteCode))
+              && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
+              && get(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active'
+              && get(inviteCodePath(request.resource.data.inviteCode)).data.tripId == tripId
+            )
+          );
 
         allow update, delete: if false;
       }
@@ -170,9 +230,29 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
 
-      // Expenses, settlements and invitations stay closed until their
-      // membership-aware authorization is implemented in later milestones.
+    match /inviteCodes/{code} {
+      allow get: if signedIn() && resource.data.status == 'active';
+      allow list: if false;
+
+      allow create: if signedIn()
+        && code.matches('^[A-Z0-9]{6}$')
+        && !exists(inviteCodePath(code))
+        && request.resource.data.keys().hasOnly([
+          'tripId',
+          'createdBy',
+          'createdAt',
+          'status'
+        ])
+        && request.resource.data.tripId is string
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.status == 'active'
+        && getAfter(tripPath(request.resource.data.tripId)).data.inviteCode == code
+        && getAfter(tripPath(request.resource.data.tripId)).data.createdBy == request.auth.uid;
+
+      allow update, delete: if false;
     }
 
     match /{document=**} {

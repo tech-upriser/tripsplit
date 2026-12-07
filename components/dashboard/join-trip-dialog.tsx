@@ -2,7 +2,9 @@
 
 import { ArrowRight, Info, LoaderCircle, Ticket } from 'lucide-react'
 import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 
+import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -22,7 +24,6 @@ export function JoinTripDialogProvider({
   initialCode,
 }: {
   children: React.ReactNode
-  /** Invite carried over from a pre-sign-in invitation link. */
   initialCode?: string
 }) {
   const [open, setOpen] = useState(Boolean(initialCode))
@@ -47,7 +48,7 @@ export function JoinTripDialogProvider({
             'sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl',
           )}
         >
-          <JoinTripForm key={session} prefill={prefill} />
+          <JoinTripForm key={session} prefill={prefill} onClose={() => setOpen(false)} />
         </DialogContent>
       </Dialog>
     </JoinTripDialogContext.Provider>
@@ -60,8 +61,10 @@ export function useJoinTripDialog() {
   return context
 }
 
-function JoinTripForm({ prefill }: { prefill: string }) {
+function JoinTripForm({ prefill, onClose }: { prefill: string; onClose: () => void }) {
   const id = useId()
+  const router = useRouter()
+  const { authUser, openAuth } = useAuthDialog()
   const [value, setValue] = useState(prefill)
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
@@ -76,12 +79,27 @@ function JoinTripForm({ prefill }: { prefill: string }) {
 
     const code = normalizeInviteCode(value)
     setValue(code)
+
+    if (!authUser) {
+      setNotice('Log in or create your account to join this trip. Your invitation code will be kept for you.')
+      onClose()
+      openAuth('login', { inviteCode: code })
+      return
+    }
+
     setPending(true)
-    const result = await tripService.joinByInviteCode(code)
-    setPending(false)
-    if (result.ok) return
-    if (result.code === 'not-configured') setNotice(result.message)
-    else setError(result.message)
+    try {
+      const result = await tripService.joinByInviteCode(code)
+      if (result.ok) {
+        onClose()
+        router.push(`/trips/${encodeURIComponent(result.tripId)}`)
+        return
+      }
+      if (result.code === 'not-configured') setNotice(result.message)
+      else setError(result.message)
+    } finally {
+      setPending(false)
+    }
   }
 
   return (
@@ -134,10 +152,8 @@ function JoinTripForm({ prefill }: { prefill: string }) {
         </div>
 
         <Button type="submit" size="touch" className="h-12 text-base" disabled={pending}>
-          {pending ? (
-            <LoaderCircle className="animate-spin" aria-hidden="true" />
-          ) : null}
-          {pending ? 'Finding your trip…' : 'Find my trip'}
+          {pending && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+          {pending ? 'Joining trip…' : 'Find my trip'}
           {!pending && <ArrowRight data-icon="inline-end" aria-hidden="true" />}
         </Button>
       </form>

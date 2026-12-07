@@ -52,7 +52,7 @@ export function LiveTripsSection({
 
     setLoading(true)
     setError('')
-    const ownTripsQuery = query(collection(db, 'trips'), where('createdBy', '==', authUser.uid))
+    const ownTripsQuery = query(collection(db, 'trips'), where('memberIds', 'array-contains', authUser.uid))
 
     return onSnapshot(
       ownTripsQuery,
