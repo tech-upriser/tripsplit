@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays, Coins, Pencil, Plus, Receipt, Trash2 } from 'lucide-react'
+import { CalendarDays, CheckCircle2, Clock3, Coins, Pencil, Plus, Receipt, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { isIsoDate } from '@/lib/trips/balances'
+import { getEligibleExpenseMemberIds, isMemberEligibleForExpense } from '@/lib/trips/membership'
 import {
   currencyFractionDigits,
   exactSplitsMatchTotal,
@@ -42,10 +43,14 @@ function categoryLabel(category: ExpenseCategory) {
   return CATEGORIES.find((item) => item.value === category)?.label ?? 'Other'
 }
 
-function todayKey() {
-  const date = new Date()
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 10)
+function localDateTimeValue(value = new Date()) {
+  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
+  return local.toISOString().slice(0, 16)
+}
+
+function dateTimeForExpense(expense: TripExpense) {
+  if (expense.incurredAt) return localDateTimeValue(new Date(expense.incurredAt))
+  return localDateTimeValue(new Date(`${expense.date}T12:00:00`))
 }
 
 export function ExpensesTab({
@@ -53,13 +58,21 @@ export function ExpensesTab({
   members,
   currency,
   readOnly = false,
+  currentUserId,
+  isAdmin = false,
   onSaveExpenses,
+  onSaveExpense,
+  onDeleteExpense,
 }: {
   expenses: TripExpense[]
   members: TripWorkspaceMember[]
   currency: string
   readOnly?: boolean
+  currentUserId?: string
+  isAdmin?: boolean
   onSaveExpenses: (expenses: TripExpense[]) => void
+  onSaveExpense?: (expense: TripExpense) => Promise<void>
+  onDeleteExpense?: (expenseId: string) => Promise<void>
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -67,13 +80,33 @@ export function ExpensesTab({
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState<ExpenseCategory>('food')
   const [paidByMemberId, setPaidByMemberId] = useState(members[0]?.id ?? '')
-  const [date, setDate] = useState(todayKey)
+  const [occurredAtLocal, setOccurredAtLocal] = useState(() => localDateTimeValue())
   const [splitType, setSplitType] = useState<SplitType>('equal')
+  const [isSaving, setIsSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [participantIds, setParticipantIds] = useState<string[]>(members.map((member) => member.id))
   const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
 
+  const membershipWindows = useMemo(
+    () => members.map((member) => ({
+      id: member.id,
+      status: member.status,
+      joinedAt: member.joinedAt,
+      leftAt: member.leftAt,
+    })),
+    [members],
+  )
+  const incurredAtForSelection = Number.isFinite(new Date(occurredAtLocal).getTime())
+    ? new Date(occurredAtLocal).toISOString()
+    : ''
+  const eligibleMemberIds = useMemo(
+    () => incurredAtForSelection
+      ? getEligibleExpenseMemberIds(membershipWindows, incurredAtForSelection)
+      : [],
+    [membershipWindows, incurredAtForSelection],
+  )
   const selectedMemberIds = participantIds.filter((id) => members.some((member) => member.id === id))
   const parsedAmount = parseAmountToMinor(amount, currency)
   const equalShares = useMemo(
@@ -89,9 +122,13 @@ export function ExpensesTab({
     setAmount('')
     setCategory('food')
     setPaidByMemberId(members[0]?.id ?? '')
-    setDate(todayKey())
+    const nowLocal = localDateTimeValue()
+    setOccurredAtLocal(nowLocal)
     setSplitType('equal')
-    setParticipantIds(members.map((member) => member.id))
+    setParticipantIds(getEligibleExpenseMemberIds(
+      membershipWindows,
+      new Date(nowLocal).toISOString(),
+    ))
     setExactAmounts({})
     setNotes('')
     setError('')
@@ -99,6 +136,9 @@ export function ExpensesTab({
 
   function openNewExpense() {
     resetForm()
+    const nowLocal = localDateTimeValue()
+    setOccurredAtLocal(nowLocal)
+    setParticipantIds(getEligibleExpenseMemberIds(membershipWindows, new Date(nowLocal).toISOString()))
     setEditorOpen(true)
   }
 
@@ -108,7 +148,7 @@ export function ExpensesTab({
     setAmount(formatMinorAmountForInput(expense.amountMinor, currency))
     setCategory(expense.category)
     setPaidByMemberId(expense.paidByMemberId)
-    setDate(expense.date)
+    setOccurredAtLocal(dateTimeForExpense(expense))
     setSplitType(expense.splitType)
     setParticipantIds(expense.splits.map((split) => split.memberId))
     setExactAmounts(Object.fromEntries(expense.splits.map((split) => [
@@ -126,7 +166,7 @@ export function ExpensesTab({
       : current.filter((id) => id !== memberId))
   }
 
-  function saveExpense(event: FormEvent<HTMLFormElement>) {
+  async function saveExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const normalizedTitle = title.trim()
     const amountMinor = parseAmountToMinor(amount, currency)
@@ -143,12 +183,20 @@ export function ExpensesTab({
       setError('Choose who paid for this expense.')
       return
     }
-    if (!isIsoDate(date)) {
-      setError('Choose the date of this expense.')
+    const incurredDate = new Date(occurredAtLocal)
+    const expenseDate = occurredAtLocal.slice(0, 10)
+    if (!isIsoDate(expenseDate) || !Number.isFinite(incurredDate.getTime())) {
+      setError('Choose a valid date and time for this expense.')
       return
     }
     if (selectedMemberIds.length === 0) {
-      setError('Select at least one person to split this expense with.')
+      setError('Select at least one eligible person to split this expense with.')
+      return
+    }
+
+    const includedMemberIdsOverride = selectedMemberIds.filter((memberId) => !eligibleMemberIds.includes(memberId))
+    if (includedMemberIdsOverride.length > 0 && !isAdmin) {
+      setError('Only the Trip Admin can include travellers outside their joining and leaving dates.')
       return
     }
 
@@ -173,23 +221,49 @@ export function ExpensesTab({
       currency,
       category,
       paidByMemberId,
-      date,
+      date: expenseDate,
+      incurredAt: incurredDate.toISOString(),
+      includedMemberIdsOverride,
       splitType,
       splits,
       notes: notes.trim() || undefined,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
+      createdBy: existing?.createdBy,
     }
 
-    onSaveExpenses(existing
-      ? expenses.map((expense) => expense.id === existing.id ? nextExpense : expense)
-      : [nextExpense, ...expenses])
-    setEditorOpen(false)
-    resetForm()
+    setIsSaving(true)
+    setError('')
+    try {
+      if (onSaveExpense) {
+        await onSaveExpense(nextExpense)
+      } else {
+        onSaveExpenses(existing
+          ? expenses.map((expense) => expense.id === existing.id ? nextExpense : expense)
+          : [nextExpense, ...expenses])
+      }
+      setEditorOpen(false)
+      resetForm()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'This expense could not be saved. Please try again.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  function deleteExpense(expenseId: string) {
-    onSaveExpenses(expenses.filter((expense) => expense.id !== expenseId))
+  async function deleteExpense(expenseId: string) {
+    setDeletingId(expenseId)
+    try {
+      if (onDeleteExpense) {
+        await onDeleteExpense(expenseId)
+      } else {
+        onSaveExpenses(expenses.filter((expense) => expense.id !== expenseId))
+      }
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'This expense could not be deleted.')
+    } finally {
+      setDeletingId(null)
+    }
   }
 
   return (
@@ -247,12 +321,12 @@ export function ExpensesTab({
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <p className="font-semibold tabular-nums text-foreground">{formatMinorAmount(expense.amountMinor, expense.currency)}</p>
-                    {!readOnly && <div className="flex gap-1">
-                      <Button type="button" size="icon-sm" variant="ghost" onClick={() => openEditExpense(expense)} aria-label={`Edit ${expense.title}`}>
+                    {!readOnly && (!currentUserId || isAdmin || expense.createdBy === currentUserId) && <div className="flex gap-1">
+                      <Button type="button" size="icon-sm" variant="ghost" disabled={deletingId !== null} onClick={() => openEditExpense(expense)} aria-label={`Edit ${expense.title}`}>
                         <Pencil aria-hidden="true" />
                       </Button>
-                      <Button type="button" size="icon-sm" variant="ghost" onClick={() => deleteExpense(expense.id)} aria-label={`Delete ${expense.title}`}>
-                        <Trash2 aria-hidden="true" />
+                      <Button type="button" size="icon-sm" variant="ghost" disabled={deletingId !== null} onClick={() => void deleteExpense(expense.id)} aria-label={`Delete ${expense.title}`}>
+                        {deletingId === expense.id ? <Clock3 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
                       </Button>
                     </div>}
                   </div>
@@ -284,10 +358,15 @@ export function ExpensesTab({
             Record who paid, what the cost was for and how the group wants to split it. You can use equal or exact shares.
           </p>
         </div>
-        <div className="rounded-[1.5rem] border border-dashed border-primary/25 bg-secondary/35 p-5">
-          <p className="font-serif text-xl font-semibold text-primary">Demo mode</p>
+        <div className="rounded-[1.5rem] border border-primary/15 bg-secondary/35 p-5">
+          <div className="flex items-center gap-2 text-primary">
+            <CheckCircle2 className="size-4" aria-hidden="true" />
+            <p className="font-serif text-xl font-semibold">{onSaveExpense ? 'Shared with your group' : 'Demo mode'}</p>
+          </div>
           <p className="mt-2 text-sm leading-relaxed text-secondary-foreground">
-            Expenses are saved only in this browser. Balances and the settlement plan update as you add them; live group sync comes later.
+            {onSaveExpense
+              ? 'Expenses and balances update for everyone in this trip as changes arrive from Firestore.'
+              : 'Expenses are saved only in this browser. Balances and the settlement plan update as you add them.'}
           </p>
         </div>
       </aside>
@@ -316,8 +395,21 @@ export function ExpensesTab({
                 <Input id="expense-amount" type="number" min="0" step={10 ** -currencyFractionDigits(currency)} className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
               </div>
               <div>
-                <label className={labelClass} htmlFor="expense-date">Date</label>
-                <Input id="expense-date" type="date" className={inputClass} value={date} onChange={(event) => setDate(event.target.value)} />
+                <label className={labelClass} htmlFor="expense-date">When did this cost happen?</label>
+                <Input
+                  id="expense-date"
+                  type="datetime-local"
+                  step="60"
+                  className={inputClass}
+                  value={occurredAtLocal}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setOccurredAtLocal(value)
+                    if (!editingId && value && Number.isFinite(new Date(value).getTime())) {
+                      setParticipantIds(getEligibleExpenseMemberIds(membershipWindows, new Date(value).toISOString()))
+                    }
+                  }}
+                />
               </div>
             </div>
 
@@ -346,13 +438,29 @@ export function ExpensesTab({
 
             <div className="rounded-xl border border-border p-3">
               <p className="text-xs font-semibold text-foreground">Split with</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                Travellers are selected automatically using their join and leave times. Only the Trip Admin can include someone outside that window.
+              </p>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {members.map((member) => {
                   const checked = selectedMemberIds.includes(member.id)
+                  const eligible = eligibleMemberIds.includes(member.id)
+                  const canOverride = isAdmin && !eligible
                   return (
                     <label key={member.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
-                      <input type="checkbox" checked={checked} onChange={(event) => toggleParticipant(member.id, event.target.checked)} className="size-4 accent-primary" />
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!eligible && !isAdmin}
+                        onChange={(event) => toggleParticipant(member.id, event.target.checked)}
+                        className="size-4 accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      />
                       <span className="min-w-0 flex-1 truncate">{member.name}</span>
+                      {!eligible && (
+                        <span className="shrink-0 text-[10px] font-medium text-muted-foreground">
+                          {canOverride ? 'Admin override' : 'Outside dates'}
+                        </span>
+                      )}
                     </label>
                   )
                 })}
@@ -395,11 +503,13 @@ export function ExpensesTab({
 
             {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => {
+              <Button type="button" variant="outline" disabled={isSaving} onClick={() => {
                 setEditorOpen(false)
                 resetForm()
               }}>Cancel</Button>
-              <Button type="submit">{editingId ? 'Save changes' : 'Save expense'}</Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Save expense'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
