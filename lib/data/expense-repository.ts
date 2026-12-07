@@ -86,7 +86,7 @@ export function subscribeToTripExpenses(
 export function subscribeToTripSettlements(
   tripId: string,
   onNext: (settlements: TripSettlement[]) => void,
-  onError: (error: FirestoreError) => void,
+  onError: (error: Error) => void,
 ) {
   const db = getFirestoreDb()
   if (!db) throw new Error('Cloud Firestore is not configured.')
