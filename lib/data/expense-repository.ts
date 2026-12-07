@@ -139,8 +139,16 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
     if (!Number.isFinite(incurredAt.getTime())) throw new Error('Choose a valid date and time for this expense.')
 
     const overrides = [...new Set(expense.includedMemberIdsOverride ?? [])]
-    if (overrides.length > 0 && !isAdmin) {
-      throw new Error('Only the Trip Admin can include someone outside their travel dates.')
+    const existingData = existingExpenseSnapshot.exists() ? existingExpenseSnapshot.data() : null
+    const priorOverrides = Array.isArray(existingData?.includedMemberIdsOverride)
+      ? existingData.includedMemberIdsOverride.filter((id): id is string => typeof id === 'string')
+      : []
+    const preservesPriorAdminOverride =
+      existingData !== null &&
+      overrides.length === priorOverrides.length &&
+      overrides.every((id) => priorOverrides.includes(id))
+    if (overrides.length > 0 && !isAdmin && !preservesPriorAdminOverride) {
+      throw new Error('Only the Trip Admin can add or change a fixed-expense override.')
     }
     const splitMemberIds = expense.splits.map((split) => split.memberId)
     if (overrides.some((id) => !splitMemberIds.includes(id))) {
