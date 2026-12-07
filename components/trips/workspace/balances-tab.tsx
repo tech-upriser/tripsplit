@@ -39,8 +39,9 @@ export function BalancesTab({
   const nameOf = (memberId: string) => members.find((member) => member.id === memberId)?.name ?? 'Former member'
   const history = [...settlements].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const issueTitles = [...new Set(summary.expenseIssues.map((issue) => issue.title))]
+  const settlementIssues = summary.settlementIssues
 
-  if (summary.includedExpenseCount === 0 && settlements.length === 0 && issueTitles.length === 0) {
+  if (summary.includedExpenseCount === 0 && settlements.length === 0 && issueTitles.length === 0 && settlementIssues.length === 0) {
     return (
       <section data-testid="balances-empty-state" className="rounded-[1.75rem] border border-dashed border-border bg-card px-5 py-14 text-center shadow-soft">
         <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary">
@@ -69,6 +70,20 @@ export function BalancesTab({
               </p>
               <p className="mt-1 text-xs leading-relaxed">
                 {issueTitles.join(', ')} — {summary.expenseIssues[0]?.message} Edit {issueTitles.length === 1 ? 'it' : 'them'} in Expenses to include {issueTitles.length === 1 ? 'it' : 'them'}.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {settlementIssues.length > 0 && (
+          <div role="alert" data-testid="balances-settlement-issues" className="flex gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-4 text-sm text-destructive">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">
+                {settlementIssues.length === 1 ? 'One payment record is' : settlementIssues.length + ' payment records are'} excluded from these balances
+              </p>
+              <p className="mt-1 text-xs leading-relaxed">
+                {settlementIssues[0]?.message} Review the recorded payments before generating another settlement plan.
               </p>
             </div>
           </div>
@@ -112,7 +127,7 @@ export function BalancesTab({
           <p className="mt-1 text-sm text-muted-foreground">
             {plan.length > 0
               ? `${plan.length} ${plan.length === 1 ? 'payment clears' : 'payments clear'} every balance. Mark each one once it has been paid.`
-              : 'Everyone is settled up. No payments are needed.'}
+              : summary.reconciled ? 'Everyone is settled up. No payments are needed.' : 'Fix the flagged ledger entries to generate a reliable payment plan.'}
           </p>
 
           {error && <p role="alert" data-testid="settlement-error" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}

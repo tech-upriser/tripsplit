@@ -1,111 +1,207 @@
-import type { TripExpense } from '../types/expense'
-import type { TripSettlement } from '../types/settlement'
-import type { TripWorkspaceMember } from '../types/trip'
+import type { TripExpense } from '@/lib/types/expense'
+import type { TripSettlement } from '@/lib/types/settlement'
 
 export interface LedgerInput {
   currency: string
-  members: Pick<TripWorkspaceMember, 'id'>[]
-  expenses: TripExpense[]
-  settlements: TripSettlement[]
+  members: readonly { id: string }[]
+  expenses: readonly TripExpense[]
+  settlements: readonly TripSettlement[]
 }
 
 export interface MemberBalance {
   memberId: string
-  /** Total amount this member paid for valid shared expenses. */
   paidMinor: number
-  /** Total amount allocated to this member by valid expense splits. */
   shareMinor: number
-  /** Positive means the member should receive money; negative means they owe. */
+  settlementsSentMinor: number
+  settlementsReceivedMinor: number
+  netBeforeSettlementsMinor: number
   netMinor: number
 }
+
+export type ExpenseIssueCode =
+  | 'invalid-amount'
+  | 'currency-mismatch'
+  | 'missing-payer'
+  | 'no-participants'
+  | 'missing-participant'
+  | 'duplicate-participant'
+  | 'invalid-share'
+  | 'split-mismatch'
+  | 'invalid-date'
+  | 'invalid-title'
 
 export interface ExpenseIssue {
   expenseId: string
   title: string
-  code: 'invalid-amount' | 'currency-mismatch' | 'unknown-payer' | 'empty-split' | 'unknown-member' | 'duplicate-member' | 'invalid-share' | 'split-mismatch' | 'invalid-date' | 'invalid-title'
+  code: ExpenseIssueCode
+  message: string
+}
+
+export type SettlementIssueCode =
+  | 'invalid-amount'
+  | 'currency-mismatch'
+  | 'missing-member'
+  | 'self-transfer'
+  | 'invalid-date'
+  | 'invalid-status'
+
+export interface SettlementIssue {
+  settlementId: string
+  code: SettlementIssueCode
   message: string
 }
 
 export interface TripBalanceSummary {
   currency: string
+  balances: MemberBalance[]
   totalSpentMinor: number
   includedExpenseCount: number
-  balances: MemberBalance[]
   expenseIssues: ExpenseIssue[]
-  /** False when the ledger cannot be safely reconciled. */
+  settlementIssues: SettlementIssue[]
+  totalSettledMinor: number
   reconciled: boolean
+}
+
+export function isPositiveMinorAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+export function isNonNegativeMinorAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+export function isIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(value + 'T00:00:00.000Z')
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function safeAdd(a: number, b: number) {
+  const total = a + b
+  if (!Number.isSafeInteger(total)) throw new RangeError('Amount is too large to calculate safely.')
+  return total
 }
 
 export function validateExpense(
   expense: TripExpense,
-  memberIds: Set<string>,
+  memberIds: ReadonlySet<string>,
   currency: string,
 ): ExpenseIssue[] {
   const issues: ExpenseIssue[] = []
-  const add = (code: ExpenseIssue['code'], message: string) => {
-    issues.push({ expenseId: expense.id, title: expense.title || 'Untitled expense', code, message })
-  }
+  const title = typeof expense.title === 'string' ? expense.title : ''
+  const add = (code: ExpenseIssueCode, message: string) =>
+    issues.push({ expenseId: expense.id, title: title.trim() || 'Untitled expense', code, message })
 
-  if (!Number.isSafeInteger(expense.amountMinor) || expense.amountMinor <= 0) {
-    add('invalid-amount', 'The expense amount must be a positive whole number of minor currency units.')
+  if (!isPositiveMinorAmount(expense.amountMinor)) {
+    add('invalid-amount', 'The amount must be a whole number of minor units greater than zero.')
   }
   if (expense.currency !== currency) {
-    add('currency-mismatch', `This expense uses ${expense.currency}, but this trip is set to ${currency}.`)
+    add('currency-mismatch', 'Recorded in ' + expense.currency + ', but the trip uses ' + currency + '.')
   }
-  if (!expense.paidByMemberId || !memberIds.has(expense.paidByMemberId)) {
-    add('unknown-payer', 'The person who paid is not a current trip member.')
+  if (!memberIds.has(expense.paidByMemberId)) {
+    add('missing-payer', 'The person who paid is no longer part of this trip.')
   }
-  if (!expense.title.trim()) {
+  if (!title.trim()) {
     add('invalid-title', 'Add a description before including this expense in the balances.')
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expense.date)) {
+  if (!isIsoDate(expense.date)) {
     add('invalid-date', 'The expense needs a valid calendar date.')
   }
-  if (!Array.isArray(expense.splits) || expense.splits.length === 0) {
-    add('empty-split', 'Choose at least one member to share this expense.')
+
+  const splits = Array.isArray(expense.splits) ? expense.splits : []
+  if (splits.length === 0) {
+    add('no-participants', 'Nobody is assigned a share of this expense.')
     return issues
   }
 
   const seen = new Set<string>()
-  let splitTotal = 0
-  let validSplitTotal = true
+  let sharesTotal = 0
+  let sharesValid = true
 
-  for (const split of expense.splits) {
-    if (!split.memberId || !memberIds.has(split.memberId)) {
-      add('unknown-member', 'A person included in this split is not a current trip member.')
+  for (const split of splits) {
+    if (!split || typeof split !== 'object') {
+      add('invalid-share', 'A share is not a valid expense split.')
+      sharesValid = false
+      continue
     }
-    if (seen.has(split.memberId)) {
-      add('duplicate-member', 'A person can appear only once in an expense split.')
+    const memberId = typeof split.memberId === 'string' ? split.memberId : ''
+    if (!memberIds.has(memberId)) {
+      add('missing-participant', 'A person sharing this expense is no longer part of this trip.')
     }
-    seen.add(split.memberId)
-
-    if (!Number.isSafeInteger(split.amountMinor) || split.amountMinor < 0) {
-      add('invalid-share', 'Every share must be a valid non-negative amount in minor currency units.')
-      validSplitTotal = false
+    if (seen.has(memberId)) {
+      add('duplicate-participant', 'The same person has more than one share.')
+    }
+    seen.add(memberId)
+    if (!isNonNegativeMinorAmount(split.amountMinor)) {
+      sharesValid = false
+      add('invalid-share', 'A share is negative or not a whole number of minor units.')
     } else {
-      splitTotal += split.amountMinor
-      if (!Number.isSafeInteger(splitTotal)) validSplitTotal = false
+      sharesTotal += split.amountMinor
+      if (!Number.isSafeInteger(sharesTotal)) {
+        sharesValid = false
+        add('invalid-share', 'The combined shares are too large to calculate safely.')
+      }
     }
   }
 
-  if (validSplitTotal && splitTotal !== expense.amountMinor) {
-    add('split-mismatch', 'The individual shares do not add up to the full expense amount.')
+  if (sharesValid && isPositiveMinorAmount(expense.amountMinor) && sharesTotal !== expense.amountMinor) {
+    add('split-mismatch', 'The shares do not add up to the expense total.')
   }
 
   return issues
 }
 
+export function validateSettlement(
+  settlement: TripSettlement,
+  memberIds: ReadonlySet<string>,
+  currency: string,
+): SettlementIssue[] {
+  const issues: SettlementIssue[] = []
+  const add = (code: SettlementIssueCode, message: string) =>
+    issues.push({ settlementId: settlement.id, code, message })
+
+  if (!isPositiveMinorAmount(settlement.amountMinor)) {
+    add('invalid-amount', 'The amount must be greater than zero.')
+  }
+  if (settlement.currency !== currency) {
+    add('currency-mismatch', 'Recorded in ' + settlement.currency + ', not ' + currency + '.')
+  }
+  if (!memberIds.has(settlement.fromMemberId) || !memberIds.has(settlement.toMemberId)) {
+    add('missing-member', 'One of the people in this settlement is no longer part of this trip.')
+  }
+  if (settlement.fromMemberId === settlement.toMemberId) {
+    add('self-transfer', 'A person cannot settle with themselves.')
+  }
+  if (!isIsoDate(settlement.date)) {
+    add('invalid-date', 'The settlement needs a valid calendar date.')
+  }
+  if (settlement.status !== 'recorded' && settlement.status !== 'voided') {
+    add('invalid-status', 'The settlement status is not recognised.')
+  }
+  return issues
+}
+
+/** Invalid ledger entries are excluded and surfaced; settlement suggestions are disabled until the ledger is clean. */
 export function computeTripBalances(ledger: LedgerInput): TripBalanceSummary {
   const memberIds = new Set(ledger.members.map((member) => member.id))
-  const totals = new Map<string, { paidMinor: number; shareMinor: number }>()
+  const byMember = new Map<string, MemberBalance>()
+
   for (const member of ledger.members) {
-    if (!totals.has(member.id)) totals.set(member.id, { paidMinor: 0, shareMinor: 0 })
+    if (byMember.has(member.id)) continue
+    byMember.set(member.id, {
+      memberId: member.id,
+      paidMinor: 0,
+      shareMinor: 0,
+      settlementsSentMinor: 0,
+      settlementsReceivedMinor: 0,
+      netBeforeSettlementsMinor: 0,
+      netMinor: 0,
+    })
   }
 
   const expenseIssues: ExpenseIssue[] = []
   let totalSpentMinor = 0
   let includedExpenseCount = 0
-  let safeTotals = true
 
   for (const expense of ledger.expenses) {
     const issues = validateExpense(expense, memberIds, ledger.currency)
@@ -114,67 +210,74 @@ export function computeTripBalances(ledger: LedgerInput): TripBalanceSummary {
       continue
     }
 
-    const payer = totals.get(expense.paidByMemberId)
-    if (!payer) continue
-    payer.paidMinor += expense.amountMinor
-    totalSpentMinor += expense.amountMinor
-    includedExpenseCount += 1
-
+    const payer = byMember.get(expense.paidByMemberId)!
+    payer.paidMinor = safeAdd(payer.paidMinor, expense.amountMinor)
     for (const split of expense.splits) {
-      const member = totals.get(split.memberId)
-      if (member) member.shareMinor += split.amountMinor
+      const participant = byMember.get(split.memberId)!
+      participant.shareMinor = safeAdd(participant.shareMinor, split.amountMinor)
     }
+    totalSpentMinor = safeAdd(totalSpentMinor, expense.amountMinor)
+    includedExpenseCount += 1
   }
 
-  for (const total of totals.values()) {
-    if (!Number.isSafeInteger(total.paidMinor) || !Number.isSafeInteger(total.shareMinor)) safeTotals = false
-  }
-  if (!Number.isSafeInteger(totalSpentMinor)) safeTotals = false
+  const settlementIssues: SettlementIssue[] = []
+  let totalSettledMinor = 0
 
-  const balances: MemberBalance[] = ledger.members.map((member) => {
-    const total = totals.get(member.id) ?? { paidMinor: 0, shareMinor: 0 }
+  for (const settlement of ledger.settlements) {
+    if (settlement.status === 'voided') continue
+    const issues = validateSettlement(settlement, memberIds, ledger.currency)
+    if (issues.length > 0) {
+      settlementIssues.push(...issues)
+      continue
+    }
+
+    const sender = byMember.get(settlement.fromMemberId)!
+    const recipient = byMember.get(settlement.toMemberId)!
+    sender.settlementsSentMinor = safeAdd(sender.settlementsSentMinor, settlement.amountMinor)
+    recipient.settlementsReceivedMinor = safeAdd(recipient.settlementsReceivedMinor, settlement.amountMinor)
+    totalSettledMinor = safeAdd(totalSettledMinor, settlement.amountMinor)
+  }
+
+  const balances = [...byMember.values()].map((balance) => {
+    const netBeforeSettlementsMinor = safeAdd(balance.paidMinor, -balance.shareMinor)
+    const netAfterSent = safeAdd(netBeforeSettlementsMinor, balance.settlementsSentMinor)
     return {
-      memberId: member.id,
-      paidMinor: total.paidMinor,
-      shareMinor: total.shareMinor,
-      netMinor: total.paidMinor - total.shareMinor,
+      ...balance,
+      netBeforeSettlementsMinor,
+      netMinor: safeAdd(netAfterSent, -balance.settlementsReceivedMinor),
     }
   })
 
-  let validSettlements = true
-  for (const settlement of ledger.settlements) {
-    if (settlement.status === 'voided') continue
-    const from = balances.find((balance) => balance.memberId === settlement.fromMemberId)
-    const to = balances.find((balance) => balance.memberId === settlement.toMemberId)
-    if (
-      !from ||
-      !to ||
-      from === to ||
-      settlement.currency !== ledger.currency ||
-      !Number.isSafeInteger(settlement.amountMinor) ||
-      settlement.amountMinor <= 0
-    ) {
-      validSettlements = false
-      continue
+  let netTotal = 0
+  let balancesSafe = true
+  for (const balance of balances) {
+    if (!Number.isSafeInteger(balance.netMinor)) balancesSafe = false
+    try {
+      netTotal = safeAdd(netTotal, balance.netMinor)
+    } catch {
+      balancesSafe = false
     }
-    from.netMinor += settlement.amountMinor
-    to.netMinor -= settlement.amountMinor
   }
-
-  const netTotal = balances.reduce((sum, balance) => sum + balance.netMinor, 0)
-  const balancesSafe = balances.every((balance) => Number.isSafeInteger(balance.netMinor))
 
   return {
     currency: ledger.currency,
+    balances,
     totalSpentMinor,
     includedExpenseCount,
-    balances,
     expenseIssues,
-    reconciled: safeTotals && validSettlements && balancesSafe && netTotal === 0,
+    settlementIssues,
+    totalSettledMinor,
+    reconciled:
+      balancesSafe &&
+      expenseIssues.length === 0 &&
+      settlementIssues.length === 0 &&
+      netTotal === 0,
   }
 }
 
-export function balanceDirection(netMinor: number): 'owed' | 'owes' | 'settled' {
+export type BalanceDirection = 'owed' | 'owes' | 'settled'
+
+export function balanceDirection(netMinor: number): BalanceDirection {
   if (netMinor > 0) return 'owed'
   if (netMinor < 0) return 'owes'
   return 'settled'

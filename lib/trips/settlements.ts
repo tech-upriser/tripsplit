@@ -1,40 +1,74 @@
-import { computeTripBalances, type LedgerInput } from './balances'
-import type { SuggestedTransfer, TripSettlement } from '../types/settlement'
+import {
+  computeTripBalances,
+  isIsoDate,
+  isPositiveMinorAmount,
+  type LedgerInput,
+} from '@/lib/trips/balances'
+import type { SuggestedTransfer, TripSettlement } from '@/lib/types/settlement'
 
-export type SettlementMutationResult =
-  | { ok: true; settlements: TripSettlement[] }
-  | { ok: false; code: 'not-suggested' | 'not-found' | 'already-voided' | 'invalid-transfer'; message: string }
-
-export interface RecordSettlementOptions {
-  id: string
-  now: string
-  date: string
+export interface NetBalance {
+  memberId: string
+  netMinor: number
 }
 
-/** Greedily matches creditors and debtors to produce a deterministic low-payment plan. */
-export function simplifyDebts(
-  balances: { memberId: string; netMinor: number }[],
-  currency: string,
-): SuggestedTransfer[] {
-  const creditors = balances
-    .filter((balance) => Number.isSafeInteger(balance.netMinor) && balance.netMinor > 0)
+interface Party {
+  memberId: string
+  remaining: number
+}
+
+function byRemainingDesc(a: Party, b: Party) {
+  return b.remaining - a.remaining || a.memberId.localeCompare(b.memberId)
+}
+
+/** Produces a deterministic, low-payment plan using exact integer minor units. */
+export function simplifyDebts(balances: readonly NetBalance[], currency: string): SuggestedTransfer[] {
+  const seen = new Set<string>()
+  let sum = 0
+
+  for (const balance of balances) {
+    if (!Number.isSafeInteger(balance.netMinor)) {
+      throw new RangeError('Balance for ' + balance.memberId + ' must be an integer amount in minor units.')
+    }
+    if (seen.has(balance.memberId)) throw new Error('Duplicate balance for ' + balance.memberId + '.')
+    seen.add(balance.memberId)
+    sum += balance.netMinor
+    if (!Number.isSafeInteger(sum)) throw new RangeError('Combined balances are too large to calculate safely.')
+  }
+  if (sum !== 0) throw new Error('Balances must sum to zero before they can be settled.')
+
+  let creditors: Party[] = balances
+    .filter((balance) => balance.netMinor > 0)
     .map((balance) => ({ memberId: balance.memberId, remaining: balance.netMinor }))
-    .sort((a, b) => a.memberId.localeCompare(b.memberId))
-  const debtors = balances
-    .filter((balance) => Number.isSafeInteger(balance.netMinor) && balance.netMinor < 0)
+  let debtors: Party[] = balances
+    .filter((balance) => balance.netMinor < 0)
     .map((balance) => ({ memberId: balance.memberId, remaining: -balance.netMinor }))
-    .sort((a, b) => a.memberId.localeCompare(b.memberId))
 
   const transfers: SuggestedTransfer[] = []
-  let debtorIndex = 0
-  let creditorIndex = 0
 
-  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
-    const debtor = debtors[debtorIndex]!
-    const creditor = creditors[creditorIndex]!
+  while (creditors.length > 0 && debtors.length > 0) {
+    creditors.sort(byRemainingDesc)
+    debtors.sort(byRemainingDesc)
+
+    let debtor = debtors[0]!
+    let creditor = creditors[0]!
+    let exactPair: { debtor: Party; creditor: Party } | undefined
+
+    for (const candidate of debtors) {
+      const exact = creditors.find((party) => party.remaining === candidate.remaining)
+      if (exact) {
+        exactPair = { debtor: candidate, creditor: exact }
+        break
+      }
+    }
+    if (exactPair) {
+      debtor = exactPair.debtor
+      creditor = exactPair.creditor
+    }
+
     const amountMinor = Math.min(debtor.remaining, creditor.remaining)
-
-    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) break
+    if (!isPositiveMinorAmount(amountMinor)) {
+      throw new RangeError('A settlement amount must be a positive safe integer.')
+    }
 
     transfers.push({
       fromMemberId: debtor.memberId,
@@ -45,8 +79,8 @@ export function simplifyDebts(
     debtor.remaining -= amountMinor
     creditor.remaining -= amountMinor
 
-    if (debtor.remaining === 0) debtorIndex += 1
-    if (creditor.remaining === 0) creditorIndex += 1
+    debtors = debtors.filter((party) => party.remaining > 0)
+    creditors = creditors.filter((party) => party.remaining > 0)
   }
 
   return transfers
@@ -54,77 +88,93 @@ export function simplifyDebts(
 
 export function buildSettlementPlan(ledger: LedgerInput): SuggestedTransfer[] {
   const summary = computeTripBalances(ledger)
-  return summary.reconciled ? simplifyDebts(summary.balances, ledger.currency) : []
+  if (!summary.reconciled) return []
+  return simplifyDebts(
+    summary.balances.map((balance) => ({ memberId: balance.memberId, netMinor: balance.netMinor })),
+    ledger.currency,
+  )
 }
+
+export function isSameTransfer(a: SuggestedTransfer, b: SuggestedTransfer) {
+  return (
+    a.fromMemberId === b.fromMemberId &&
+    a.toMemberId === b.toMemberId &&
+    a.amountMinor === b.amountMinor &&
+    a.currency === b.currency
+  )
+}
+
+export type SettlementMutationResult =
+  | { ok: true; settlement: TripSettlement; settlements: TripSettlement[] }
+  | { ok: false; code: 'invalid' | 'not-suggested' | 'not-found' | 'already-voided'; message: string }
 
 export function recordSuggestedSettlement(
   ledger: LedgerInput,
-  transfer: SuggestedTransfer,
-  options: RecordSettlementOptions,
+  suggestion: SuggestedTransfer,
+  options: { id: string; now: string; date: string; notes?: string },
 ): SettlementMutationResult {
-  const validTransfer =
-    transfer.currency === ledger.currency &&
-    transfer.fromMemberId !== transfer.toMemberId &&
-    Number.isSafeInteger(transfer.amountMinor) &&
-    transfer.amountMinor > 0 &&
-    Boolean(options.id.trim()) &&
-    Boolean(options.now.trim()) &&
-    /^\d{4}-\d{2}-\d{2}$/.test(options.date)
+  const memberIds = new Set(ledger.members.map((member) => member.id))
+  const validNow = typeof options.now === 'string' && Number.isFinite(new Date(options.now).getTime())
 
-  if (!validTransfer) {
-    return { ok: false, code: 'invalid-transfer', message: 'This payment record is not valid.' }
+  if (
+    !isPositiveMinorAmount(suggestion.amountMinor) ||
+    suggestion.fromMemberId === suggestion.toMemberId ||
+    !memberIds.has(suggestion.fromMemberId) ||
+    !memberIds.has(suggestion.toMemberId) ||
+    suggestion.currency !== ledger.currency ||
+    !options.id.trim() ||
+    !validNow ||
+    !isIsoDate(options.date) ||
+    ledger.settlements.some((settlement) => settlement.id === options.id)
+  ) {
+    return { ok: false, code: 'invalid', message: 'This settlement is not valid for this trip.' }
   }
 
-  const stillSuggested = buildSettlementPlan(ledger).some((suggestion) =>
-    suggestion.fromMemberId === transfer.fromMemberId &&
-    suggestion.toMemberId === transfer.toMemberId &&
-    suggestion.amountMinor === transfer.amountMinor &&
-    suggestion.currency === transfer.currency,
-  )
-  if (!stillSuggested) {
+  const plan = buildSettlementPlan(ledger)
+  if (!plan.some((transfer) => isSameTransfer(transfer, suggestion))) {
     return {
       ok: false,
       code: 'not-suggested',
-      message: 'This payment is no longer part of the current settlement plan. Refresh the balances and try again.',
+      message: 'This settlement has already been recorded or the balances have changed. Review the updated plan.',
     }
-  }
-  if (ledger.settlements.some((settlement) => settlement.id === options.id)) {
-    return { ok: false, code: 'invalid-transfer', message: 'This payment has already been recorded.' }
   }
 
   const settlement: TripSettlement = {
-    ...transfer,
     id: options.id,
+    fromMemberId: suggestion.fromMemberId,
+    toMemberId: suggestion.toMemberId,
+    amountMinor: suggestion.amountMinor,
+    currency: suggestion.currency,
     date: options.date,
-    createdAt: options.now,
     status: 'recorded',
+    notes: options.notes?.trim() || undefined,
+    createdAt: options.now,
+    updatedAt: options.now,
   }
 
-  return { ok: true, settlements: [...ledger.settlements, settlement] }
+  return { ok: true, settlement, settlements: [...ledger.settlements, settlement] }
 }
 
 export function voidSettlement(
-  settlements: TripSettlement[],
+  settlements: readonly TripSettlement[],
   settlementId: string,
   now: string,
 ): SettlementMutationResult {
-  const existing = settlements.find((settlement) => settlement.id === settlementId)
-  if (!existing) {
-    return { ok: false, code: 'not-found', message: 'This payment record could not be found.' }
+  const current = settlements.find((settlement) => settlement.id === settlementId)
+  if (!current) {
+    return { ok: false, code: 'not-found', message: 'This settlement could not be found.' }
   }
-  if (existing.status === 'voided') {
-    return { ok: false, code: 'already-voided', message: 'This payment has already been undone.' }
+  if (current.status === 'voided') {
+    return { ok: false, code: 'already-voided', message: 'This settlement has already been voided.' }
   }
-  if (!now.trim()) {
-    return { ok: false, code: 'invalid-transfer', message: 'A timestamp is required to undo this payment.' }
+  if (!now.trim() || !Number.isFinite(new Date(now).getTime())) {
+    return { ok: false, code: 'invalid', message: 'A valid timestamp is required to undo this settlement.' }
   }
 
+  const voided: TripSettlement = { ...current, status: 'voided', voidedAt: now, updatedAt: now }
   return {
     ok: true,
-    settlements: settlements.map((settlement) =>
-      settlement.id === settlementId
-        ? { ...settlement, status: 'voided', voidedAt: now }
-        : settlement,
-    ),
+    settlement: voided,
+    settlements: settlements.map((settlement) => (settlement.id === settlementId ? voided : settlement)),
   }
 }

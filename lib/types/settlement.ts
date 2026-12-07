@@ -1,4 +1,4 @@
-/** A suggested payment between two members, expressed in the currency's smallest unit. */
+/** A transfer proposed by the debt-simplification algorithm. */
 export interface SuggestedTransfer {
   fromMemberId: string
   toMemberId: string
@@ -6,14 +6,17 @@ export interface SuggestedTransfer {
   currency: string
 }
 
-/** A manual record that two members have settled a suggested transfer. */
+/** A manually confirmed repayment. TripSplit records it but never moves money. */
 export interface TripSettlement extends SuggestedTransfer {
   id: string
-  /** ISO date (`YYYY-MM-DD`) on which the payment was made. */
+  /** ISO calendar date (YYYY-MM-DD) on which the payment was confirmed. */
   date: string
   /** ISO timestamp the payment was recorded. */
   createdAt: string
+  /** ISO timestamp of the latest update; optional for older locally saved records. */
+  updatedAt?: string
   status: 'recorded' | 'voided'
-  /** ISO timestamp the record was undone, when applicable. */
+  notes?: string
+  /** ISO timestamp the record was voided, when applicable. */
   voidedAt?: string
 }
