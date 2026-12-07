@@ -106,7 +106,7 @@ const tripServiceImplementation: TripService = {
         transaction.update(tripRef, {
           inviteCode,
           memberIds,
-          memberCount: typeof trip.memberCount === 'number' ? trip.memberCount : memberIds.length,
+          memberCount: memberIds.length,
           updatedAt: serverTimestamp(),
         })
         transaction.set(inviteRef, {
