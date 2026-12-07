@@ -350,7 +350,6 @@ service cloud.firestore {
         && resource.data.createdBy == request.auth.uid;
 
       allow list: if signedIn()
-        && resource.data.memberIds is list
         && resource.data.memberIds.hasAny([request.auth.uid]);
 
       // New trip documents strictly forbid shared email fields (createdByEmail, plannedInviteEmails).
