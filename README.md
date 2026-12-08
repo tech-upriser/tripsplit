@@ -256,17 +256,30 @@ A short, repeatable demonstration can use two or more separate browser profiles:
 - [ ] Add current application screenshots under docs/screenshots/ and embed them in this README before final hand-in.
 - [ ] Optional: record a two-minute demonstration covering multi-stop planning, a late joiner, expenses, and settlement.
 
-## Screenshots
+## Application screenshots
 
-The repository currently contains destination and marketing imagery, but not a set of captured application screenshots. For the final submission, add screenshots of:
+The screenshots below document the main TripSplit experience, from discovery and trip creation through collaboration and expense settlement.
 
-- Landing page and responsive home dashboard
-- Trip workspace with its multi-stop itinerary
-- People tab showing invitations and membership status
-- Expense form showing participant selection and an Admin fixed-cost override
-- Final report showing charts and settlement transfers
+### Landing page and dashboard
 
-Store them in docs/screenshots/ and embed them here before submission.
+![TripSplit landing page](docs/screenshots/01-landing-page.png)
+![Home dashboard](docs/screenshots/02-home-dashboard.png)
+
+### Trips and trip creation
+
+![Trips overview](docs/screenshots/03-trips-overview.png)
+![Create trip — basics](docs/screenshots/04-create-trip-basics.png)
+![Join a trip](docs/screenshots/05-join-trip.png)
+![Invite travellers](docs/screenshots/06-invite-travellers.png)
+
+### Collaboration and finances
+
+![Notifications and invitations](docs/screenshots/07-notifications.png)
+![Trip balances and settlement](docs/screenshots/08-balances.png)
+![Trip expense report](docs/screenshots/09-expense-report.png)
+![Activity feed](docs/screenshots/10-activity-feed.png)
+
+> Screenshot files are stored in `docs/screenshots/`. Keep these filenames in sync with the images committed to the repository.
 
 ---
 
