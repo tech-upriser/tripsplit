@@ -54,13 +54,27 @@ function amountInputStep(currency: string) {
   return digits === 0 ? '1' : (10 ** -digits).toFixed(digits)
 }
 
-function computeIncurredAtIso(date: string, existingIncurredAt?: string): string {
-  if (existingIncurredAt && existingIncurredAt.startsWith(date) && Number.isFinite(Date.parse(existingIncurredAt))) {
+function localTimeKey(value = new Date()): string {
+  return value.getHours().toString().padStart(2, '0') + ':' + value.getMinutes().toString().padStart(2, '0')
+}
+
+function computeIncurredAtIso(
+  date: string,
+  time: string,
+  existingIncurredAt?: string,
+  originalDate?: string,
+  originalTime?: string,
+): string {
+  if (
+    existingIncurredAt &&
+    date === originalDate &&
+    time === originalTime &&
+    Number.isFinite(Date.parse(existingIncurredAt))
+  ) {
     return existingIncurredAt
   }
-  const today = todayKey()
-  if (date === today) return new Date().toISOString()
-  return `${date}T12:00:00.000Z`
+  const localDateTime = new Date(date + 'T' + time + ':00')
+  return Number.isFinite(localDateTime.getTime()) ? localDateTime.toISOString() : ''
 }
 
 export function ExpensesTab({
@@ -92,11 +106,14 @@ export function ExpensesTab({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingVersion, setEditingVersion] = useState<string | undefined>(undefined)
   const [editingIncurredAt, setEditingIncurredAt] = useState<string | undefined>(undefined)
+  const [editingOriginalDate, setEditingOriginalDate] = useState<string | undefined>(undefined)
+  const [editingOriginalTime, setEditingOriginalTime] = useState<string | undefined>(undefined)
   const [title, setTitle] = useState('')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState<ExpenseCategory>('food')
   const [paidByMemberId, setPaidByMemberId] = useState(currentUserId ?? members[0]?.id ?? '')
   const [date, setDate] = useState(todayKey)
+  const [time, setTime] = useState(localTimeKey)
   const [splitType, setSplitType] = useState<SplitType>('equal')
   const [participantIds, setParticipantIds] = useState<string[]>(() =>
     members.filter((member) => member.status !== 'pending-invite').map((member) => member.id),
@@ -112,8 +129,11 @@ export function ExpensesTab({
 
   const step = useMemo(() => amountInputStep(currency), [currency])
   const incurredAtPreview = useMemo(
-    () => (isIsoDate(date) ? computeIncurredAtIso(date, editingIncurredAt) : new Date().toISOString()),
-    [date, editingIncurredAt],
+    () =>
+      isIsoDate(date)
+        ? computeIncurredAtIso(date, time, editingIncurredAt, editingOriginalDate, editingOriginalTime) || new Date().toISOString()
+        : new Date().toISOString(),
+    [date, time, editingIncurredAt, editingOriginalDate, editingOriginalTime],
   )
 
   const selectableMembers = useMemo(
@@ -157,11 +177,14 @@ export function ExpensesTab({
     setEditingId(null)
     setEditingVersion(undefined)
     setEditingIncurredAt(undefined)
+    setEditingOriginalDate(undefined)
+    setEditingOriginalTime(undefined)
     setTitle('')
     setAmount('')
     setCategory('food')
     setPaidByMemberId(defaultPayer)
     setDate(today)
+    setTime(localTimeKey())
     setSplitType('equal')
     setParticipantIds(defaultParticipants)
     setOverrideMemberIds([])
@@ -179,6 +202,10 @@ export function ExpensesTab({
     setEditingId(expense.id)
     setEditingVersion(expense.updatedAt)
     setEditingIncurredAt(expense.incurredAt)
+    const originalTime = expense.incurredAt ? localTimeKey(new Date(expense.incurredAt)) : '12:00'
+    setEditingOriginalDate(expense.date)
+    setEditingOriginalTime(originalTime)
+    setTime(originalTime)
     setTitle(expense.title)
     setAmount(formatMinorAmountForInput(expense.amountMinor, currency))
     setCategory(expense.category)
@@ -257,7 +284,11 @@ export function ExpensesTab({
       return
     }
 
-    const incurredAt = computeIncurredAtIso(date, editingIncurredAt)
+    const incurredAt = computeIncurredAtIso(date, time, editingIncurredAt, editingOriginalDate, editingOriginalTime)
+    if (!incurredAt) {
+      setError('Choose a valid time for this expense.')
+      return
+    }
     const activeOverrides = overrideMemberIds.filter((id) => selectedMemberIds.includes(id))
 
     if (enforceMembershipEligibility) {
@@ -493,7 +524,7 @@ export function ExpensesTab({
               <Input id="expense-title" className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Villa booking" autoFocus disabled={saving} />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className={labelClass} htmlFor="expense-amount">Amount ({currency})</label>
                 <Input id="expense-amount" type="number" min="0" step={step} className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" disabled={saving} />
@@ -501,6 +532,10 @@ export function ExpensesTab({
               <div>
                 <label className={labelClass} htmlFor="expense-date">Date</label>
                 <Input id="expense-date" type="date" className={inputClass} value={date} onChange={(event) => setDate(event.target.value)} disabled={saving} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="expense-time">Time incurred</label>
+                <Input id="expense-time" type="time" className={inputClass} value={time} onChange={(event) => setTime(event.target.value)} disabled={saving} />
               </div>
             </div>
 
