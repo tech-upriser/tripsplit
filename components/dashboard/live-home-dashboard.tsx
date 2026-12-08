@@ -162,7 +162,7 @@ export function LiveHomeDashboard({ initialToday }: { initialToday: DateKey }) {
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-6" data-testid="home-featured-journeys">
             {journeys.featured.map((trip, index) => (
-              <FeaturedJourney key={trip.id} trip={trip} priority={index === 0} />
+              <FeaturedJourney key={trip.id} trip={trip} preload={index === 0} />
             ))}
           </div>
 
