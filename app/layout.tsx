@@ -54,7 +54,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <AuthDialogProvider>{children}</AuthDialogProvider>
         <Toaster theme="light" position="top-center" />
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        <Analytics />
       </body>
     </html>
   )
