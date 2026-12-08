@@ -1,5 +1,17 @@
 import type { TripExpenseSplit } from '@/lib/types/expense'
 
+/**
+ * Compare the version captured when an editor opened an expense with the
+ * latest persisted version. Millisecond precision matches ISO values exposed
+ * by Firestore Timestamp.toDate().
+ */
+export function isExpenseVersionCurrent(expectedUpdatedAt: string | undefined, actualUpdatedAt: string): boolean {
+  if (!expectedUpdatedAt || !actualUpdatedAt) return false
+  const expected = Date.parse(expectedUpdatedAt)
+  const actual = Date.parse(actualUpdatedAt)
+  return Number.isFinite(expected) && Number.isFinite(actual) && expected === actual
+}
+
 export function currencyFractionDigits(currency: string) {
   try {
     return new Intl.NumberFormat('en-IN', {
