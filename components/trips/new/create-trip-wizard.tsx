@@ -33,10 +33,8 @@ import { validateRouteStops, validateStepOne, type StepOneField } from '@/lib/va
 
 export function CreateTripWizard({
   creator,
-  isDemo,
 }: {
   creator: DashboardUser
-  isDemo: boolean
 }) {
   const router = useRouter()
   const { authUser, userProfile, authLoading, openAuth } = useAuthDialog()
@@ -49,7 +47,6 @@ export function CreateTripWizard({
         email: '',
       }
     : creator
-  const hasLiveAccount = Boolean(authUser)
   const [draft, setDraft] = useState<CreateTripDraft>(() => createInitialTripDraft())
   const [selectedInvitees, setSelectedInvitees] = useState<PublicUserProfile[]>([])
   const [stage, setStage] = useState<WizardStage>(1)
@@ -290,7 +287,6 @@ export function CreateTripWizard({
               <TripReview
                 draft={draft}
                 creator={activeCreator}
-                isDemo={false}
                 submitting={submitting}
                 selectedInvitees={selectedInvitees}
                 submitError={submitError}

@@ -78,11 +78,7 @@ export function createFirestoreTripsSource(db: Firestore): LiveTripsQuerySource 
   }
 }
 
-export function mapLiveTripDoc(
-  tripDoc: LiveTripSnapshotDoc,
-  currentUid: string,
-  resolvedName: string,
-): TripSummary | null {
+export function mapLiveTripDoc(tripDoc: LiveTripSnapshotDoc): TripSummary | null {
   const data = tripDoc.data
   if (
     typeof data.name !== 'string' ||
@@ -136,11 +132,10 @@ export function formatLiveTripsError(ownerError: string, memberError: string): s
 export function subscribeToLiveTrips(options: {
   source: LiveTripsQuerySource
   uid: string
-  resolvedName: string
   today: string
   onChange: (state: LiveTripsState) => void
 }): () => void {
-  const { source, uid, resolvedName, today, onChange } = options
+  const { source, uid, today, onChange } = options
   const ownRecords = new Map<string, TripSummary>()
   const memberRecords = new Map<string, TripSummary>()
 
@@ -168,7 +163,7 @@ export function subscribeToLiveTrips(options: {
       if (cancelled) return
       ownRecords.clear()
       for (const tripDoc of docs) {
-        const mapped = mapLiveTripDoc(tripDoc, uid, resolvedName)
+        const mapped = mapLiveTripDoc(tripDoc)
         if (mapped) ownRecords.set(mapped.id, mapped)
       }
       ownerError = ''

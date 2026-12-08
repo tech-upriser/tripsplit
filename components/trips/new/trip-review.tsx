@@ -22,7 +22,6 @@ import type { CreateTripDraft } from '@/lib/types/trip'
 interface TripReviewProps {
   draft: CreateTripDraft
   creator: DashboardUser
-  isDemo: boolean
   submitting: boolean
   selectedInvitees: PublicUserProfile[]
   submitError?: string
@@ -33,7 +32,6 @@ interface TripReviewProps {
 export function TripReview({
   draft,
   creator,
-  isDemo,
   submitting,
   selectedInvitees,
   submitError,

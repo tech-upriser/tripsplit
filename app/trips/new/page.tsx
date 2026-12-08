@@ -13,5 +13,5 @@ export default async function NewTripPage() {
   const now = new Date()
   const view = buildDashboardView(await getDashboardData('trips', now), now)
 
-  return <CreateTripWizard creator={view.user} isDemo={view.source === 'demo'} />
+  return <CreateTripWizard creator={view.user} />
 }
