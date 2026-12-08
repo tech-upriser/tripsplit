@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -28,11 +28,11 @@ import { toast } from 'sonner'
 import { NotificationsMenu } from '@/components/app-shell/notifications-menu'
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { Logo } from '@/components/brand/logo'
-import { BalancesTab } from '@/components/trips/workspace/balances-tab'
-import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
-import { PeopleTab } from '@/components/trips/workspace/people-tab'
-import { ReportTab } from '@/components/trips/workspace/report-tab'
-import { ItineraryTab } from '@/components/trips/workspace/itinerary-tab'
+const BalancesTab = lazy(() => import('@/components/trips/workspace/balances-tab').then((module) => ({ default: module.BalancesTab })))
+const ExpensesTab = lazy(() => import('@/components/trips/workspace/expenses-tab').then((module) => ({ default: module.ExpensesTab })))
+const PeopleTab = lazy(() => import('@/components/trips/workspace/people-tab').then((module) => ({ default: module.PeopleTab })))
+const ReportTab = lazy(() => import('@/components/trips/workspace/report-tab').then((module) => ({ default: module.ReportTab })))
+const ItineraryTab = lazy(() => import('@/components/trips/workspace/itinerary-tab').then((module) => ({ default: module.ItineraryTab })))
 import { TripDetailsDialog } from '@/components/trips/workspace/trip-details-dialog'
 import type { TripWorkspaceTab } from '@/components/trips/workspace/trip-workspace-shell'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -779,71 +779,81 @@ export function LiveTripWorkspace({
           </div>
         )}
 
-        {activeTab === 'itinerary' && liveTripInput && (
-          <ItineraryTab
-            trip={liveTripInput}
-            version={currentTripVersion()}
-            onSaveTrip={handleSaveLiveItinerary}
-            readOnly={readOnly || trip.status === 'closed'}
-            canEdit={isActiveMember}
-            saving={tripMutationBusy}
-          />
+        {activeTab === 'itinerary' && (
+          <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading itinerary…</div>}>
+            <ItineraryTab
+                        trip={liveTripInput}
+                        version={currentTripVersion()}
+                        onSaveTrip={handleSaveLiveItinerary}
+                        readOnly={readOnly || trip.status === 'closed'}
+                        canEdit={isActiveMember}
+                        saving={tripMutationBusy}
+                      />
+          </Suspense>
         )}
 
         {activeTab === 'expenses' && (
-          <ExpensesTab
-            expenses={expenses}
-            members={members}
-            currency={trip.baseCurrency}
-            readOnly={readOnly}
-            readOnlyReason={readOnlyReason}
-            currentUserId={authUser.uid}
-            isAdmin={isAdmin}
-            enforceMembershipEligibility
-            onSaveExpense={handleSaveExpense}
-            onDeleteExpense={handleDeleteExpense}
-          />
+          <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading expenses…</div>}>
+            <ExpensesTab
+                        expenses={expenses}
+                        members={members}
+                        currency={trip.baseCurrency}
+                        readOnly={readOnly}
+                        readOnlyReason={readOnlyReason}
+                        currentUserId={authUser.uid}
+                        isAdmin={isAdmin}
+                        enforceMembershipEligibility
+                        onSaveExpense={handleSaveExpense}
+                        onDeleteExpense={handleDeleteExpense}
+                      />
+          </Suspense>
         )}
 
         {activeTab === 'balances' && (
-          <BalancesTab
-            report={report}
-            members={members}
-            settlements={settlements}
-            readOnly={readOnly}
-            readOnlyReason={readOnlyReason}
-            currentUserId={authUser.uid}
-            isAdmin={isAdmin}
-            onRecord={handleRecordSettlement}
-            onVoid={handleVoidSettlement}
-            onSelectTab={changeTab}
-          />
+          <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading balances…</div>}>
+            <BalancesTab
+                        report={report}
+                        members={members}
+                        settlements={settlements}
+                        readOnly={readOnly}
+                        readOnlyReason={readOnlyReason}
+                        currentUserId={authUser.uid}
+                        isAdmin={isAdmin}
+                        onRecord={handleRecordSettlement}
+                        onVoid={handleVoidSettlement}
+                        onSelectTab={changeTab}
+                      />
+          </Suspense>
         )}
 
         {activeTab === 'report' && (
-          <ReportTab
-            report={report}
-            members={members}
-            closed={trip.status === 'closed'}
-            onSetClosed={isAdmin ? handleSetLiveTripClosed : undefined}
-            onSelectTab={changeTab}
-          />
+          <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading report…</div>}>
+            <ReportTab
+                        report={report}
+                        members={members}
+                        closed={trip.status === 'closed'}
+                        onSetClosed={isAdmin ? handleSetLiveTripClosed : undefined}
+                        onSelectTab={changeTab}
+                      />
+          </Suspense>
         )}
 
         {activeTab === 'people' && (
-          <PeopleTab
-            members={members}
-            tripId={tripId}
-            tripName={trip.name}
-            inviteCode={trip.inviteCode}
-            currentUserId={authUser.uid}
-            isAdmin={isAdmin}
-            isActiveMember={isActiveMember}
-            isFormerMember={isFormerMember}
-            tripStatus={trip.status}
-            pendingInvitations={pendingInvitations}
-            onRequestLeaveTrip={() => setLeaveDialogOpen(true)}
-          />
+          <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading travellers…</div>}>
+            <PeopleTab
+                        members={members}
+                        tripId={tripId}
+                        tripName={trip.name}
+                        inviteCode={trip.inviteCode}
+                        currentUserId={authUser.uid}
+                        isAdmin={isAdmin}
+                        isActiveMember={isActiveMember}
+                        isFormerMember={isFormerMember}
+                        tripStatus={trip.status}
+                        pendingInvitations={pendingInvitations}
+                        onRequestLeaveTrip={() => setLeaveDialogOpen(true)}
+                      />
+          </Suspense>
         )}
       </main>
 

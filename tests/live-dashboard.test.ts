@@ -195,6 +195,28 @@ describe('Live dashboard — Trip retrieval & mapping', () => {
     expect(merged.map((t) => t.id)).toEqual(['trip-owned', 'trip-shared', 'trip-joined'])
   })
 
+
+  it('keeps one listener set when owner and member queries overlap for the same trip', () => {
+    const driver = createFakeRealtimeDriver()
+    const snapshots: LiveDashboardSnapshot[] = []
+    const unsubscribe = subscribeToLiveDashboard(USER_UID, (snapshot) => snapshots.push(snapshot), driver.source)
+    const owned = rawTrip({ id: 'overlap-trip', createdBy: USER_UID, memberIds: [USER_UID, OTHER_UID] })
+
+    driver.emitOwner(USER_UID, [owned])
+    driver.emitMember(USER_UID, [owned])
+
+    expect(driver.counts.subcollectionSubscribed.get('overlap-trip:members')).toBe(1)
+    expect(driver.counts.subcollectionSubscribed.get('overlap-trip:stops')).toBe(1)
+    expect(driver.counts.subcollectionSubscribed.get('overlap-trip:expenses')).toBe(1)
+    expect(driver.counts.subcollectionSubscribed.get('overlap-trip:settlements')).toBe(1)
+
+    unsubscribe()
+    expect(driver.counts.subcollectionUnsubscribed.get('overlap-trip:members')).toBe(1)
+    expect(driver.counts.subcollectionUnsubscribed.get('overlap-trip:stops')).toBe(1)
+    expect(driver.counts.subcollectionUnsubscribed.get('overlap-trip:expenses')).toBe(1)
+    expect(driver.counts.subcollectionUnsubscribed.get('overlap-trip:settlements')).toBe(1)
+  })
+
   it('displays real member names and active traveller count while excluding former and pending members', () => {
     const trip = rawTrip({ id: 'trip-coorg', memberCount: 99 })
     const members: RawTripMember[] = [
