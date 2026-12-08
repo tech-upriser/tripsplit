@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { toast } from 'sonner'
 
 import { Logo } from '@/components/brand/logo'
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
@@ -14,6 +15,7 @@ import { StepRoute } from '@/components/trips/new/step-route'
 import { TripJournalPreview } from '@/components/trips/new/trip-journal-preview'
 import { TripReview } from '@/components/trips/new/trip-review'
 import { Button } from '@/components/ui/button'
+import { sendTripInvitation } from '@/lib/data/invitation-service'
 import { tripService } from '@/lib/data/trip-service'
 import {
   createInitialTripDraft,
@@ -24,6 +26,7 @@ import {
   toCreateTripInput,
 } from '@/lib/trips/create-trip'
 import type { DashboardUser } from '@/lib/types/dashboard'
+import type { PublicUserProfile } from '@/lib/types/invitation'
 import type { CreateTripDraft, TravelMode, TripStopDraft } from '@/lib/types/trip'
 import type { FieldErrors } from '@/lib/validation/auth'
 import { validateRouteStops, validateStepOne, type StepOneField } from '@/lib/validation/trip'
@@ -48,6 +51,7 @@ export function CreateTripWizard({
     : creator
   const hasLiveAccount = Boolean(authUser)
   const [draft, setDraft] = useState<CreateTripDraft>(() => createInitialTripDraft())
+  const [selectedInvitees, setSelectedInvitees] = useState<PublicUserProfile[]>([])
   const [stage, setStage] = useState<WizardStage>(1)
   const [maxReached, setMaxReached] = useState(1)
 
@@ -179,6 +183,22 @@ export function CreateTripWizard({
         if (result.code === 'unauthenticated') openAuth('login')
         return
       }
+      if (result.source === 'live' && selectedInvitees.length > 0) {
+        const inviteResults = await Promise.all(
+          selectedInvitees.map((profile) => sendTripInvitation(result.tripId, profile)),
+        )
+        const failedCount = inviteResults.filter((inviteResult) => !inviteResult.ok).length
+        const sentCount = inviteResults.length - failedCount
+
+        if (sentCount > 0) {
+          toast.success(`${sentCount} invitation${sentCount === 1 ? '' : 's'} sent successfully.`)
+        }
+        if (failedCount > 0) {
+          toast.error(
+            `${failedCount} invitation${failedCount === 1 ? '' : 's'} could not be sent. You can retry from the People tab.`,
+          )
+        }
+      }
       router.push(`/trips/${encodeURIComponent(result.tripId)}`)
     } catch {
       setSubmitError('Something went wrong while preparing your trip. Please try again.')
@@ -252,7 +272,18 @@ export function CreateTripWizard({
             )}
 
             {stage === 3 && (
-              <StepInvites creator={activeCreator} />
+              <StepInvites
+                creator={activeCreator}
+                selectedInvitees={selectedInvitees}
+                onAddInvitee={(profile) => {
+                  setSelectedInvitees((current) =>
+                    current.some((item) => item.uid === profile.uid) ? current : [...current, profile],
+                  )
+                }}
+                onRemoveInvitee={(uid) => {
+                  setSelectedInvitees((current) => current.filter((profile) => profile.uid !== uid))
+                }}
+              />
             )}
 
             {stage === 'review' && (
@@ -261,6 +292,7 @@ export function CreateTripWizard({
                 creator={activeCreator}
                 isDemo={false}
                 submitting={submitting}
+                selectedInvitees={selectedInvitees}
                 submitError={submitError}
                 onEditStep={(step) => goToStage(step)}
                 onSubmit={handleCreateTrip}

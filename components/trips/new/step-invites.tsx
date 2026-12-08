@@ -1,13 +1,32 @@
 'use client'
 
-import { Link2, MessageCircle, Search, ShieldCheck, Ticket } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Link2, LoaderCircle, MessageCircle, Search, ShieldCheck, Ticket, UserPlus, X } from 'lucide-react'
 
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { MemberAvatar } from '@/components/shared/member-avatar'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { findPublicProfileByTripSplitId } from '@/lib/data/invitation-service'
+import type { PublicUserProfile } from '@/lib/types/invitation'
 import type { DashboardUser } from '@/lib/types/dashboard'
 
-export function StepInvites({ creator }: { creator: DashboardUser }) {
-  const { userProfile } = useAuthDialog()
+export function StepInvites({
+  creator,
+  selectedInvitees,
+  onAddInvitee,
+  onRemoveInvitee,
+}: {
+  creator: DashboardUser
+  selectedInvitees: PublicUserProfile[]
+  onAddInvitee: (profile: PublicUserProfile) => void
+  onRemoveInvitee: (uid: string) => void
+}) {
+  const { authUser, userProfile } = useAuthDialog()
+  const [queryId, setQueryId] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [foundProfile, setFoundProfile] = useState<PublicUserProfile | null>(null)
   const creatorName = userProfile?.displayName || creator.displayName
   const creatorSub = userProfile?.tripSplitId || 'Trip organiser'
 
@@ -19,7 +38,7 @@ export function StepInvites({ creator }: { creator: DashboardUser }) {
           Who&apos;s coming along?
         </h1>
         <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Create the trip first. Once it is live, invite registered travellers by @TripSplitID or share a WhatsApp join link.
+          Search and add your friends here. We’ll send each invitation automatically after your trip is created.
         </p>
       </div>
 
@@ -38,6 +57,137 @@ export function StepInvites({ creator }: { creator: DashboardUser }) {
             <p className="truncate text-sm text-muted-foreground">{creatorSub}</p>
           </div>
         </div>
+      </div>
+
+      <div className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-6" data-testid="create-trip-invite-search">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+            <UserPlus className="size-5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="eyebrow text-coral-ink">Invite registered friends now</p>
+            <h2 className="mt-1 font-serif text-2xl font-semibold text-primary">Add by @TripSplitID</h2>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              Enter a friend’s unique TripSplit ID. They’ll receive an invitation when you create this trip.
+            </p>
+          </div>
+        </div>
+
+        {authUser ? (
+          <form
+            onSubmit={async (event: FormEvent<HTMLFormElement>) => {
+              event.preventDefault()
+              if (searching) return
+              if (!queryId.trim()) {
+                setSearchError('Enter your friend’s @TripSplitID first.')
+                return
+              }
+              setSearching(true)
+              setSearchError('')
+              setFoundProfile(null)
+              try {
+                const result = await findPublicProfileByTripSplitId(queryId)
+                if (!result.ok) {
+                  setSearchError(result.message)
+                } else {
+                  setFoundProfile(result.profile)
+                }
+              } catch {
+                setSearchError('Could not search right now. Please try again.')
+              } finally {
+                setSearching(false)
+              }
+            }}
+            className="mt-5 flex flex-col gap-2.5 sm:flex-row"
+          >
+            <Input
+              type="text"
+              value={queryId}
+              onChange={(event) => {
+                setQueryId(event.target.value)
+                setSearchError('')
+                setFoundProfile(null)
+              }}
+              placeholder="@yourfriend"
+              aria-label="Friend’s TripSplit ID"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              disabled={searching}
+              data-testid="create-trip-trip-split-id-input"
+              className="h-11 rounded-xl border-border bg-background font-mono text-sm"
+            />
+            <Button type="submit" size="lg" disabled={searching} className="shrink-0">
+              {searching ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Search data-icon="inline-start" aria-hidden="true" />}
+              {searching ? 'Searching…' : 'Search ID'}
+            </Button>
+          </form>
+        ) : (
+          <p className="mt-4 rounded-xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
+            Sign in to find friends by TripSplit ID. You can still share a join link after creating the trip.
+          </p>
+        )}
+
+        {searchError && <p role="alert" className="mt-3 text-sm text-destructive">{searchError}</p>}
+
+        {foundProfile && (
+          <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-primary/15 bg-secondary/40 p-4 sm:flex-row sm:items-center">
+            <MemberAvatar name={foundProfile.displayName} className="size-10 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-foreground">{foundProfile.displayName}</p>
+              <p className="truncate font-mono text-xs text-primary">{foundProfile.tripSplitId}</p>
+            </div>
+            {foundProfile.uid === authUser?.uid ? (
+              <span className="text-xs font-medium text-muted-foreground">That’s your account</span>
+            ) : selectedInvitees.some((profile) => profile.uid === foundProfile.uid) ? (
+              <span className="text-xs font-semibold text-primary">Already added</span>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  onAddInvitee(foundProfile)
+                  setFoundProfile(null)
+                  setQueryId('')
+                  setSearchError('')
+                }}
+              >
+                <UserPlus data-icon="inline-start" aria-hidden="true" />
+                Add to trip
+              </Button>
+            )}
+          </div>
+        )}
+
+        {selectedInvitees.length > 0 && (
+          <div className="mt-5 border-t border-border pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-foreground">People to invite</p>
+              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">
+                {selectedInvitees.length} selected
+              </span>
+            </div>
+            <ul className="mt-3 flex flex-col gap-2">
+              {selectedInvitees.map((profile) => (
+                <li key={profile.uid} className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5">
+                  <MemberAvatar name={profile.displayName} className="size-9 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{profile.displayName}</p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">{profile.tripSplitId}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveInvitee(profile.uid)}
+                    aria-label={`Remove ${profile.tripSplitId} from invite list`}
+                    className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-6">

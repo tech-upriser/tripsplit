@@ -44,3 +44,5 @@ export default async function ProfilePage({
   )
 }
 
+const rowClass =
+  'flex min-h-14 w-full items-center justify-between gap-4 px-1 py-3.5 text-left text-[0.9375rem] text-primary transition-colors outline-none focus-visible:bg-muted/60 sm:px-2'

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { formatDateRange, toDateKey } from '@/lib/dashboard/dates'
 import { TRAVEL_MODES } from '@/lib/travel-modes'
 import type { DashboardUser } from '@/lib/types/dashboard'
+import type { PublicUserProfile } from '@/lib/types/invitation'
 import type { CreateTripDraft } from '@/lib/types/trip'
 
 interface TripReviewProps {
@@ -23,6 +24,7 @@ interface TripReviewProps {
   creator: DashboardUser
   isDemo: boolean
   submitting: boolean
+  selectedInvitees: PublicUserProfile[]
   submitError?: string
   onEditStep: (step: 1 | 2 | 3) => void
   onSubmit: () => void
@@ -33,6 +35,7 @@ export function TripReview({
   creator,
   isDemo,
   submitting,
+  selectedInvitees,
   submitError,
   onEditStep,
   onSubmit,
@@ -208,6 +211,17 @@ export function TripReview({
                 </span>
               </span>
 
+              {selectedInvitees.map((invitee) => (
+                <span
+                  key={invitee.uid}
+                  className="inline-flex items-center gap-2 rounded-full border border-border bg-background py-1 pr-3 pl-1 text-sm font-medium text-foreground"
+                >
+                  <MemberAvatar name={invitee.displayName} className="size-6 text-[10px]" />
+                  <span>{invitee.displayName}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">{invitee.tripSplitId}</span>
+                </span>
+              ))}
+
               {plannedInvites.map((invite) => (
                 <span
                   key={invite.id}
@@ -218,7 +232,7 @@ export function TripReview({
               ))}
             </div>
 
-            {plannedInvites.length === 0 && (
+            {plannedInvites.length === 0 && selectedInvitees.length === 0 && (
               <p className="text-xs text-muted-foreground">
                 Starting solo for now — you can invite friends anytime from the trip workspace.
               </p>
