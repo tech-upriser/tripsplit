@@ -127,6 +127,24 @@ describe('lib/trips/settlements — simplifyDebts engine', () => {
     assertPlanClearsBalances(balances, plan, 'INR')
   })
 
+  it('finds the global minimum instead of stopping at a greedy five-payment plan', () => {
+    const balances: NetBalance[] = [
+      { memberId: 'aman', netMinor: 700 },
+      { memberId: 'riya', netMinor: 500 },
+      { memberId: 'karan', netMinor: 100 },
+      { memberId: 'dev', netMinor: -600 },
+      { memberId: 'neha', netMinor: -400 },
+      { memberId: 'kabir', netMinor: -300 },
+    ]
+
+    const plan = simplifyDebts(balances, 'INR')
+
+    // Four transfers are optimal: Dev can settle ₹500 with Riya and ₹100
+    // with Karan; Neha and Kabir settle ₹400 and ₹300 with Aman.
+    expect(plan).toHaveLength(4)
+    assertPlanClearsBalances(balances, plan, 'INR')
+  })
+
   it('returns empty plan for already-settled members and empty balance arrays', () => {
     expect(simplifyDebts([], 'INR')).toEqual([])
     expect(
