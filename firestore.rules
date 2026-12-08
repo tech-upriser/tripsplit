@@ -660,7 +660,7 @@ service cloud.firestore {
           && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
           && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
-        allow update: if isTripAdmin(tripId)
+        allow update: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
           && request.resource.data.keys().hasOnly(['id', 'name', 'order', 'arrivalAt', 'departureAt', 'stayDuration', 'notes', 'modeToNext'])
           && request.resource.data.id == stopId
@@ -675,7 +675,7 @@ service cloud.firestore {
           && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
           && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
-        allow delete: if isTripAdmin(tripId)
+        allow delete: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
           && getAfter(tripPath(tripId)).data.updatedAt == request.time;
       }
