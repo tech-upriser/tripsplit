@@ -205,14 +205,14 @@ function StopEditor({
 
 export function ItineraryTab({
   trip,
-  version,
+  version = '',
   onSaveTrip,
   readOnly = false,
   canEdit = true,
   saving = false,
 }: {
   trip: CreateTripInput
-  version: string
+  version?: string
   onSaveTrip: (trip: CreateTripInput, expectedVersion: string) => void | Promise<void>
   readOnly?: boolean
   canEdit?: boolean

@@ -21,13 +21,13 @@ const labelClass = 'mb-1.5 block text-xs font-medium text-muted-foreground'
 
 export function TripDetailsDialog({
   trip,
-  version,
+  version = '',
   onSave,
   currencyLocked = false,
   saving = false,
 }: {
   trip: CreateTripInput
-  version: string
+  version?: string
   onSave: (trip: CreateTripInput, expectedVersion: string) => void | Promise<void>
   currencyLocked?: boolean
   saving?: boolean
