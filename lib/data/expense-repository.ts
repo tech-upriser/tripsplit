@@ -14,6 +14,7 @@ import {
 
 import { getFirebaseAuth, getFirestoreDb } from '@/lib/firebase/client'
 import { getEligibleExpenseMemberIds } from '@/lib/trips/membership'
+import { isExpenseVersionCurrent } from '@/lib/trips/expenses'
 import { validateExpense } from '@/lib/trips/balances'
 import { buildSettlementPlan, isSameTransfer, recordSuggestedSettlement } from '@/lib/trips/settlements'
 import type { TripExpense } from '@/lib/types/expense'
@@ -98,7 +99,7 @@ export function subscribeToTripSettlements(
   )
 }
 
-export async function saveTripExpense(tripId: string, expense: TripExpense): Promise<void> {
+export async function saveTripExpense(tripId: string, expense: TripExpense, expectedUpdatedAt?: string): Promise<void> {
   const user = getFirebaseAuth()?.currentUser
   const db = getFirestoreDb()
   if (!user || !db) throw new Error('Sign in before saving a shared expense.')
@@ -146,6 +147,12 @@ export async function saveTripExpense(tripId: string, expense: TripExpense): Pro
 
     const overrides = [...new Set(expense.includedMemberIdsOverride ?? [])]
     const existingData = existingExpenseSnapshot.exists() ? existingExpenseSnapshot.data() : null
+    if (existingData) {
+      const actualUpdatedAt = asIso(existingData.updatedAt)
+      if (!isExpenseVersionCurrent(expectedUpdatedAt, actualUpdatedAt)) {
+        throw new Error('Another traveller changed this expense while you were editing it. Close the editor, refresh the expense and apply your changes again.')
+      }
+    }
     const priorOverrides = Array.isArray(existingData?.includedMemberIdsOverride)
       ? existingData.includedMemberIdsOverride.filter((id): id is string => typeof id === 'string')
       : []
