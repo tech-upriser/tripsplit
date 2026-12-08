@@ -20,21 +20,14 @@ function byRemainingDesc(a: Party, b: Party) {
   return b.remaining - a.remaining || a.memberId.localeCompare(b.memberId)
 }
 
-/** Produces a deterministic, low-payment plan using exact integer minor units. */
-export function simplifyDebts(balances: readonly NetBalance[], currency: string): SuggestedTransfer[] {
-  const seen = new Set<string>()
-  let sum = BigInt(0)
+/**
+ * Exact subset-partition search is used for normal trip sizes. The minimum
+ * transfer problem is combinatorial; for more than 14 non-zero balances we
+ * retain a deterministic greedy fallback to avoid an exponential UI stall.
+ */
+const EXACT_OPTIMAL_PARTITION_LIMIT = 14
 
-  for (const balance of balances) {
-    if (!Number.isSafeInteger(balance.netMinor)) {
-      throw new RangeError('Balance for ' + balance.memberId + ' must be an integer amount in minor units.')
-    }
-    if (seen.has(balance.memberId)) throw new Error('Duplicate balance for ' + balance.memberId + '.')
-    seen.add(balance.memberId)
-    sum += BigInt(balance.netMinor)
-  }
-  if (sum !== BigInt(0)) throw new Error('Balances must sum to zero before they can be settled.')
-
+function greedyTransfers(balances: readonly NetBalance[], currency: string): SuggestedTransfer[] {
   let creditors: Party[] = balances
     .filter((balance) => balance.netMinor > 0)
     .map((balance) => ({ memberId: balance.memberId, remaining: balance.netMinor }))
@@ -43,7 +36,6 @@ export function simplifyDebts(balances: readonly NetBalance[], currency: string)
     .map((balance) => ({ memberId: balance.memberId, remaining: -balance.netMinor }))
 
   const transfers: SuggestedTransfer[] = []
-
   while (creditors.length > 0 && debtors.length > 0) {
     creditors.sort(byRemainingDesc)
     debtors.sort(byRemainingDesc)
@@ -69,20 +61,102 @@ export function simplifyDebts(balances: readonly NetBalance[], currency: string)
       throw new RangeError('A settlement amount must be a positive safe integer.')
     }
 
-    transfers.push({
-      fromMemberId: debtor.memberId,
-      toMemberId: creditor.memberId,
-      amountMinor,
-      currency,
-    })
+    transfers.push({ fromMemberId: debtor.memberId, toMemberId: creditor.memberId, amountMinor, currency })
     debtor.remaining -= amountMinor
     creditor.remaining -= amountMinor
-
     debtors = debtors.filter((party) => party.remaining > 0)
     creditors = creditors.filter((party) => party.remaining > 0)
   }
-
   return transfers
+}
+
+/**
+ * Finds a maximum partition of the non-zero balances into zero-sum groups.
+ * A zero-sum group of k non-zero people needs exactly k - 1 transfers when
+ * it cannot be split into smaller zero-sum groups. Maximising group count
+ * therefore minimises the total number of payments.
+ */
+function findMinimumTransferGroups(balances: readonly NetBalance[]): NetBalance[][] {
+  const active = balances
+    .filter((balance) => balance.netMinor !== 0)
+    .slice()
+    .sort((a, b) => a.memberId.localeCompare(b.memberId))
+  const count = active.length
+  if (count === 0) return []
+  if (count > EXACT_OPTIMAL_PARTITION_LIMIT) return [active]
+
+  const stateCount = 1 << count
+  const subsetSums = new Array<bigint>(stateCount)
+  subsetSums[0] = BigInt(0)
+
+  for (let mask = 1; mask < stateCount; mask += 1) {
+    const lowestBit = mask & -mask
+    const index = 31 - Math.clz32(lowestBit)
+    subsetSums[mask] = subsetSums[mask ^ lowestBit]! + BigInt(active[index]!.netMinor)
+  }
+
+  const bestGroupCount = new Int8Array(stateCount)
+  bestGroupCount.fill(-1)
+  bestGroupCount[0] = 0
+  const chosenGroup = new Int32Array(stateCount)
+
+  for (let mask = 1; mask < stateCount; mask += 1) {
+    if (subsetSums[mask] !== BigInt(0)) continue
+    const firstBit = mask & -mask
+    let best = -1
+    let bestSubset = 0
+
+    // Anchor every candidate group on the first remaining member to avoid
+    // exploring the same partition in different group orders.
+    for (let subset = mask; subset > 0; subset = (subset - 1) & mask) {
+      if ((subset & firstBit) === 0 || subsetSums[subset] !== BigInt(0)) continue
+      const remainder = mask ^ subset
+      const remainderGroups = bestGroupCount[remainder]!
+      if (remainderGroups < 0) continue
+      const candidate = remainderGroups + 1
+      if (candidate > best) {
+        best = candidate
+        bestSubset = subset
+      }
+    }
+
+    bestGroupCount[mask] = best
+    chosenGroup[mask] = bestSubset
+  }
+
+  const groups: NetBalance[][] = []
+  let remainingMask = stateCount - 1
+  while (remainingMask !== 0) {
+    const groupMask = chosenGroup[remainingMask]!
+    if (groupMask === 0) throw new Error('Could not construct a complete minimum-payment partition.')
+    const group = active.filter((_, index) => (groupMask & (1 << index)) !== 0)
+    groups.push(group)
+    remainingMask ^= groupMask
+  }
+  return groups
+}
+
+/** Produces a deterministic, globally minimum transfer count for up to 14 debtors/creditors. */
+export function simplifyDebts(balances: readonly NetBalance[], currency: string): SuggestedTransfer[] {
+  const seen = new Set<string>()
+  let sum = BigInt(0)
+
+  for (const balance of balances) {
+    if (!Number.isSafeInteger(balance.netMinor)) {
+      throw new RangeError('Balance for ' + balance.memberId + ' must be an integer amount in minor units.')
+    }
+    if (seen.has(balance.memberId)) throw new Error('Duplicate balance for ' + balance.memberId + '.')
+    seen.add(balance.memberId)
+    sum += BigInt(balance.netMinor)
+  }
+  if (sum !== BigInt(0)) throw new Error('Balances must sum to zero before they can be settled.')
+
+  const activeCount = balances.filter((balance) => balance.netMinor !== 0).length
+  if (activeCount > EXACT_OPTIMAL_PARTITION_LIMIT) {
+    return greedyTransfers(balances, currency)
+  }
+
+  return findMinimumTransferGroups(balances).flatMap((group) => greedyTransfers(group, currency))
 }
 
 export function buildSettlementPlan(ledger: LedgerInput): SuggestedTransfer[] {
