@@ -28,5 +28,7 @@ export function takeInviteIntent(): string | null {
 
 /** Where to send a user right after a successful sign-up or log-in. */
 export function postAuthDestination(inviteCode: string | null) {
-  return inviteCode ? `/home?join=${encodeURIComponent(inviteCode)}` : '/home'
+  return inviteCode
+    ? `/home?join=${encodeURIComponent(inviteCode)}&resume=1`
+    : '/home'
 }

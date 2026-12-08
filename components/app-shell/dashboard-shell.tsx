@@ -11,19 +11,24 @@ export function DashboardShell({
   view,
   scenario,
   inviteCode,
+  inviteResumeToken,
   children,
 }: {
   view: DashboardView
   scenario: DemoScenario
   basePath: DashboardRoutePath
   inviteCode?: string
+  inviteResumeToken?: string
   showDemoBanner?: boolean
   children: React.ReactNode
 }) {
   const isDemo = view.source === 'demo'
 
   return (
-    <JoinTripDialogProvider initialCode={inviteCode}>
+    <JoinTripDialogProvider
+      key={`${inviteCode ?? ''}:${inviteResumeToken ?? ''}`}
+      initialCode={inviteCode}
+    >
       <SectionNavProvider>
         <AppSidebar user={view.user} isDemo={isDemo} scenario={scenario} />
         <div className="min-h-dvh lg:pl-64">

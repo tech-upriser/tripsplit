@@ -135,7 +135,7 @@ describe('Deterministic invitation IDs and invite intent persistence', () => {
     expect(takeInviteIntent()).toBe('RJ24XQ')
     expect(takeInviteIntent()).toBeNull()
 
-    expect(postAuthDestination('RJ24XQ')).toBe('/home?join=RJ24XQ')
+    expect(postAuthDestination('RJ24XQ')).toBe('/home?join=RJ24XQ&resume=1')
     expect(postAuthDestination(null)).toBe('/home')
   })
 

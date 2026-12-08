@@ -638,8 +638,8 @@ export function LiveTripWorkspace({
           </div>
         </section>
 
-        <nav aria-label="Trip workspace sections" className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:px-0">
-          <div className="flex min-w-max gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-soft">
+        <nav aria-label="Trip workspace sections" className="w-full md:mx-0">
+          <div className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-soft sm:flex sm:flex-wrap">
             {WORKSPACE_TABS.map((tab) => {
               const Icon = tab.icon
               const selected = activeTab === tab.id
@@ -651,7 +651,7 @@ export function LiveTripWorkspace({
                   aria-current={selected ? 'page' : undefined}
                   onClick={() => changeTab(tab.id)}
                   className={[
-                    'inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
+                    'inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40 sm:w-auto sm:px-4',
                     selected
                       ? 'bg-primary text-primary-foreground shadow-soft'
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground',

@@ -28,9 +28,9 @@ export const metadata: Metadata = {
 export default async function HomeDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ preview?: string; join?: string }>
+  searchParams: Promise<{ preview?: string; join?: string; resume?: string }>
 }) {
-  const { preview, join } = await searchParams
+  const { preview, join, resume } = await searchParams
   const inviteCode = join && !validateInviteCode(join) ? normalizeInviteCode(join) : undefined
   const now = new Date()
 
@@ -41,7 +41,7 @@ export default async function HomeDashboardPage({
     const tripsHref = navHref('trips', scenario)
 
     return (
-      <DashboardShell view={view} scenario={scenario} basePath="/home" inviteCode={inviteCode}>
+      <DashboardShell view={view} scenario={scenario} basePath="/home" inviteCode={inviteCode} inviteResumeToken={resume}>
         <div className="flex max-w-4xl flex-col gap-10">
           <DemoDataBanner scenario={scenario} basePath="/home" />
           <Welcome firstName={view.user.firstName} />
@@ -75,7 +75,7 @@ export default async function HomeDashboardPage({
   const liveShellView = buildLiveShellView(now)
 
   return (
-    <DashboardShell view={liveShellView} scenario="trips" basePath="/home" inviteCode={inviteCode}>
+    <DashboardShell view={liveShellView} scenario="trips" basePath="/home" inviteCode={inviteCode} inviteResumeToken={resume}>
       <LiveHomeDashboard initialToday={toDateKey(now)} />
     </DashboardShell>
   )
