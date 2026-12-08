@@ -138,6 +138,8 @@
   html {
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   @media (prefers-reduced-motion: reduce) {
     html {
@@ -146,6 +148,22 @@
   }
   body {
     @apply bg-background font-sans text-foreground;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /*
+   * Mobile Safari zooms the page when a focused form control uses text below
+   * 16px. Keep controls at the platform-safe size on narrow screens so the
+   * layout does not jump or remain magnified after editing a field.
+   */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
   ::selection {
     background: var(--ts-sage);
