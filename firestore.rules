@@ -400,6 +400,32 @@ service cloud.firestore {
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.createdBy == request.auth.uid
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active';
 
+      // Admin-only trip settings and lifecycle changes.
+      allow update: if signedIn()
+        && isTripAdmin(tripId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'origin', 'destination', 'startDate', 'endDate', 'baseCurrency',
+          'description', 'cover', 'route', 'status', 'closedAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.origin is string
+        && request.resource.data.origin.size() > 0
+        && request.resource.data.destination is string
+        && request.resource.data.destination.size() > 0
+        && request.resource.data.startDate is string
+        && request.resource.data.endDate is string
+        && request.resource.data.endDate >= request.resource.data.startDate
+        && request.resource.data.baseCurrency == resource.data.baseCurrency
+        && request.resource.data.status in ['active', 'closed']
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.status == resource.data.status
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt']))
+          || (request.resource.data.status == 'closed' && request.resource.data.closedAt == request.time)
+          || (request.resource.data.status == 'active' && resource.data.status == 'closed' && request.resource.data.closedAt == null)
+        );
+
       allow update: if (
         // One-time invitation-code backfill for trips created before invites existed.
         signedIn()
@@ -593,22 +619,39 @@ service cloud.firestore {
       match /stops/{stopId} {
         allow get, list: if isTripParticipant(tripId);
 
-        allow create: if isTripAdminAfterCreate(tripId)
-          && request.resource.data.keys().hasOnly([
-            'id',
-            'name',
-            'order',
-            'arrivalAt',
-            'departureAt',
-            'stayDuration',
-            'notes',
-            'modeToNext'
-          ])
+        allow create: if isTripAdmin(tripId)
+          && get(tripPath(tripId)).data.status == 'active'
+          && request.resource.data.keys().hasOnly(['id', 'name', 'order', 'arrivalAt', 'departureAt', 'stayDuration', 'notes', 'modeToNext'])
           && request.resource.data.id == stopId
           && request.resource.data.name is string
-          && request.resource.data.order is number;
+          && request.resource.data.name.size() > 0
+          && request.resource.data.order is number
+          && request.resource.data.order >= 0
+          && (!('arrivalAt' in request.resource.data) || request.resource.data.arrivalAt is string)
+          && (!('departureAt' in request.resource.data) || request.resource.data.departureAt is string)
+          && (!('stayDuration' in request.resource.data) || request.resource.data.stayDuration is string)
+          && (!('notes' in request.resource.data) || request.resource.data.notes is string)
+          && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
 
-        allow update, delete: if false;
+        allow update: if isTripAdmin(tripId)
+          && get(tripPath(tripId)).data.status == 'active'
+          && request.resource.data.keys().hasOnly(['id', 'name', 'order', 'arrivalAt', 'departureAt', 'stayDuration', 'notes', 'modeToNext'])
+          && request.resource.data.id == stopId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.order is number
+          && request.resource.data.order >= 0
+          && (!('arrivalAt' in request.resource.data) || request.resource.data.arrivalAt is string)
+          && (!('departureAt' in request.resource.data) || request.resource.data.departureAt is string)
+          && (!('stayDuration' in request.resource.data) || request.resource.data.stayDuration is string)
+          && (!('notes' in request.resource.data) || request.resource.data.notes is string)
+          && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
+
+        allow delete: if isTripAdmin(tripId)
+          && get(tripPath(tripId)).data.status == 'active'
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
       }
 
       match /expenses/{expenseId} {
