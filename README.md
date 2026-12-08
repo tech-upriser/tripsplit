@@ -151,6 +151,26 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
+## Live Trip Editing & Shared Itinerary
+
+The Trip Admin can update the trip name, route endpoints, travel dates, description, and cover settings while the trip is active. The trip's base currency is fixed at creation so existing expenses and settlements remain consistent.
+
+The shared **Itinerary** tab supports adding, editing, removing, and reordering intermediate stops. Each stop can store arrival/departure times, stay duration, notes, and the travel mode to the next stop. Route changes are written to Firestore together with the trip revision, so other active or former participants can see the saved route while only the Admin can change it.
+
+The Admin can close a trip from **Report** after travel is complete and reopen it when necessary. Closing locks trip details, itinerary changes, and new expense changes; reopening restores the active editing flow. Firestore security rules enforce the Admin role, active-trip requirement, and atomic trip revision update independently of the UI. Stale edits are rejected and must be reviewed against the latest trip state before retrying.
+
+Manual Milestone 1 checks (use two signed-in browser profiles connected to the Firestore Emulator):
+
+1. Create a trip as User A and join it as User B. Open the same trip in both sessions.
+2. As User A, edit the trip name/dates and save. Verify User B sees the updated values without recreating the trip.
+3. Add an intermediate stop, edit its arrival/departure, stay duration, notes, and travel mode, then reorder and remove a stop. Verify the same ordered route appears for User B after refresh.
+4. As User B, confirm the itinerary and trip settings are read-only. Attempt a direct Firestore write in the emulator rules tests and confirm it is denied.
+5. Open the details dialog or a stop editor in one session, save a change from the other session, then submit the stale form. Confirm the stale write is rejected instead of overwriting the newer revision.
+6. Close the trip as User A. Confirm trip details and itinerary editing are locked and members cannot update trip settings or stops. Reopen it as the Admin and verify editing is available again.
+7. Attempt to change the base currency after creation and confirm it remains locked.
+
+---
+
 ## Running Tests & Checks
 
 ### Unit tests (offline, no Firebase required)

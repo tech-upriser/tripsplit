@@ -39,6 +39,7 @@ function StopEditor({
   isLast,
   canMoveUp,
   canMoveDown,
+  version,
   onSave,
   onMove,
   onRemove,
@@ -49,7 +50,8 @@ function StopEditor({
   isLast: boolean
   canMoveUp: boolean
   canMoveDown: boolean
-  onSave: (patch: Partial<TripStop>) => void
+  version: string
+  onSave: (patch: Partial<TripStop>, expectedVersion: string) => void | Promise<void>
   onMove: (direction: -1 | 1) => void
   onRemove: () => void
 }) {
@@ -61,8 +63,21 @@ function StopEditor({
   const [stayDuration, setStayDuration] = useState(stop.stayDuration ?? '')
   const [modeToNext, setModeToNext] = useState<TravelMode>(stop.modeToNext ?? 'car')
   const [error, setError] = useState('')
+  const [editingVersion, setEditingVersion] = useState(version)
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  function beginEditing() {
+    setName(stop.name)
+    setNotes(stop.notes ?? '')
+    setArrivalAt(toDateTimeLocal(stop.arrivalAt))
+    setDepartureAt(toDateTimeLocal(stop.departureAt))
+    setStayDuration(stop.stayDuration ?? '')
+    setModeToNext(stop.modeToNext ?? 'car')
+    setEditingVersion(version)
+    setError('')
+    setEditing(true)
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!name.trim()) {
       setError('Add a name for this stop.')
@@ -72,16 +87,20 @@ function StopEditor({
       setError('Departure cannot be earlier than arrival.')
       return
     }
-    onSave({
-      name: name.trim(),
-      notes: notes.trim() || undefined,
-      arrivalAt: arrivalAt || undefined,
-      departureAt: departureAt || undefined,
-      stayDuration: stayDuration.trim() || undefined,
-      modeToNext: isLast ? undefined : modeToNext,
-    })
     setError('')
-    setEditing(false)
+    try {
+      await onSave({
+        name: name.trim(),
+        notes: notes.trim() || undefined,
+        arrivalAt: arrivalAt || undefined,
+        departureAt: departureAt || undefined,
+        stayDuration: stayDuration.trim() || undefined,
+        modeToNext: isLast ? undefined : modeToNext,
+      }, editingVersion)
+      setEditing(false)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'The stop could not be saved. Refresh and try again.')
+    }
   }
 
   return (
@@ -116,7 +135,7 @@ function StopEditor({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button type="button" size="icon-sm" variant="ghost" disabled={readOnly || !canEdit || saving} onClick={() => setEditing(true)} aria-label={`Edit ${stop.name}`}>
+                <Button type="button" size="icon-sm" variant="ghost" disabled={readOnly || !canEdit || saving} onClick={beginEditing} aria-label={`Edit ${stop.name}`}>
                   <Pencil aria-hidden="true" />
                 </Button>
                 {!isFirst && !isLast && (
@@ -186,13 +205,15 @@ function StopEditor({
 
 export function ItineraryTab({
   trip,
+  version,
   onSaveTrip,
   readOnly = false,
   canEdit = true,
   saving = false,
 }: {
   trip: CreateTripInput
-  onSaveTrip: (trip: CreateTripInput) => void | Promise<void>
+  version: string
+  onSaveTrip: (trip: CreateTripInput, expectedVersion: string) => void | Promise<void>
   readOnly?: boolean
   canEdit?: boolean
   saving?: boolean
@@ -201,14 +222,14 @@ export function ItineraryTab({
   const [newStopError, setNewStopError] = useState('')
   const stops = [...trip.stops].sort((a, b) => a.order - b.order)
 
-  async function updateStop(stopId: string, patch: Partial<TripStop>) {
+  async function updateStop(stopId: string, patch: Partial<TripStop>, expectedVersion: string) {
     const nextStops = stops.map((stop) => stop.id === stopId ? { ...stop, ...patch } : stop)
     await onSaveTrip({
       ...trip,
       origin: nextStops[0]?.name ?? trip.origin,
       destination: nextStops[nextStops.length - 1]?.name ?? trip.destination,
       stops: nextStops.map((stop, order) => ({ ...stop, order })),
-    })
+    }, expectedVersion)
   }
 
   async function moveStop(index: number, direction: -1 | 1) {
@@ -216,13 +237,13 @@ export function ItineraryTab({
     if (index <= 0 || index >= stops.length - 1 || target <= 0 || target >= stops.length - 1) return
     const nextStops = [...stops]
     ;[nextStops[index], nextStops[target]] = [nextStops[target], nextStops[index]]
-    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
+    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
   }
 
   async function removeStop(index: number) {
     if (index <= 0 || index >= stops.length - 1) return
     const nextStops = stops.filter((_, stopIndex) => stopIndex !== index)
-    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
+    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
   }
 
   async function addStop(event: FormEvent<HTMLFormElement>) {
@@ -241,13 +262,12 @@ export function ItineraryTab({
       modeToNext: previous?.modeToNext ?? 'car',
     })
     try {
-      await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
+      await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
       setNewStopName('')
       setNewStopError('')
     } catch (error) {
       setNewStopError(error instanceof Error ? error.message : 'The stop could not be added.')
     }
-    setNewStopError('')
   }
 
   return (
@@ -273,7 +293,8 @@ export function ItineraryTab({
               isLast={index === stops.length - 1}
               canMoveUp={index > 1}
               canMoveDown={index < stops.length - 2}
-              onSave={(patch) => { void updateStop(stop.id, patch).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The stop could not be saved.')) }}
+              version={version}
+              onSave={(patch, expectedVersion) => updateStop(stop.id, patch, expectedVersion)}
               onMove={(direction) => { void moveStop(index, direction).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The route could not be reordered.')) }}
               onRemove={() => { void removeStop(index).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The stop could not be removed.')) }}
             />

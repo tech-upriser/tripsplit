@@ -427,14 +427,26 @@ export function LiveTripWorkspace({
     }
   }
 
-  async function handleSaveLiveTrip(input: CreateTripInput) {
-    const result = await tripService.updateTripDetails(tripId, input)
-    if (!result.ok) throw new Error(result.message)
+  async function handleSaveLiveTrip(input: CreateTripInput, expectedVersion: string) {
+    setTripMutationBusy(true)
+    try {
+      const result = await tripService.updateTripDetails(tripId, input, expectedVersion)
+      if (!result.ok) throw new Error(result.message)
+      toast.success('Trip details saved.')
+    } finally {
+      setTripMutationBusy(false)
+    }
   }
 
-  async function handleSaveLiveItinerary(nextTrip: CreateTripInput) {
-    const result = await tripService.saveItinerary(tripId, nextTrip.stops, currentTripVersion())
-    if (!result.ok) throw new Error(result.message)
+  async function handleSaveLiveItinerary(nextTrip: CreateTripInput, expectedVersion: string) {
+    setTripMutationBusy(true)
+    try {
+      const result = await tripService.saveItinerary(tripId, nextTrip.stops, expectedVersion)
+      if (!result.ok) throw new Error(result.message)
+      toast.success('Itinerary updated.')
+    } finally {
+      setTripMutationBusy(false)
+    }
   }
 
   async function handleSetLiveTripClosed(closed: boolean) {
@@ -569,7 +581,7 @@ export function LiveTripWorkspace({
 
         {isAdmin && trip.status === 'active' && liveTripInput && (
           <div className="flex justify-end">
-            <TripDetailsDialog trip={liveTripInput} onSave={handleSaveLiveTrip} currencyLocked={true} saving={tripMutationBusy} />
+            <TripDetailsDialog trip={liveTripInput} version={currentTripVersion()} onSave={handleSaveLiveTrip} currencyLocked={true} saving={tripMutationBusy} />
           </div>
         )}
         <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
@@ -768,6 +780,7 @@ export function LiveTripWorkspace({
         {activeTab === 'itinerary' && liveTripInput && (
           <ItineraryTab
             trip={liveTripInput}
+            version={currentTripVersion()}
             onSaveTrip={handleSaveLiveItinerary}
             readOnly={readOnly || trip.status === 'closed'}
             canEdit={isAdmin}

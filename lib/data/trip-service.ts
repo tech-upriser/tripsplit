@@ -40,7 +40,7 @@ export interface TripService {
   joinByInviteCode(code: string): Promise<JoinTripResult>
   createTrip(input: CreateTripInput, creator: DashboardUser): Promise<CreateTripResult>
   ensureInviteCode(tripId: string): Promise<EnsureInviteCodeResult>
-  updateTripDetails(tripId: string, input: CreateTripInput): Promise<TripMutationResult>
+  updateTripDetails(tripId: string, input: CreateTripInput, expectedVersion: string): Promise<TripMutationResult>
   saveItinerary(tripId: string, stops: CreateTripInput['stops'], expectedVersion: string): Promise<TripMutationResult>
   setTripClosed(tripId: string, closed: boolean): Promise<TripMutationResult>
 }
@@ -421,40 +421,60 @@ const tripServiceImplementation: TripService = {
       }
     }
   },
-  async updateTripDetails(tripId, input) {
+  async updateTripDetails(tripId, input, expectedVersion) {
     const user = getFirebaseAuth()?.currentUser
     const db = getFirestoreDb()
     if (!user || !db) return { ok: false, code: 'not-configured', message: 'Sign in before editing this trip.' }
+
+    const ordered = [...input.stops].sort((a, b) => a.order - b.order)
+    if (
+      ordered.length < 2 ||
+      ordered.some((stop, index) =>
+        !stop.id.trim() ||
+        !stop.name.trim() ||
+        !Number.isInteger(stop.order) ||
+        stop.order !== index ||
+        (stop.arrivalAt && stop.departureAt && stop.departureAt < stop.arrivalAt)
+      ) ||
+      new Set(ordered.map((stop) => stop.id)).size !== ordered.length ||
+      ordered[0]?.name.trim() !== input.origin.trim() ||
+      ordered[ordered.length - 1]?.name.trim() !== input.destination.trim() ||
+      input.name.trim().length < 2 ||
+      !input.startDate ||
+      !input.endDate ||
+      input.endDate < input.startDate
+    ) {
+      return { ok: false, code: 'invalid', message: 'Check the trip name, dates and route endpoints before saving.' }
+    }
+
     try {
-      const ordered = [...input.stops].sort((a, b) => a.order - b.order)
-      if (ordered.length && (ordered.length < 2 || new Set(ordered.map((stop) => stop.id)).size !== ordered.length)) {
-        throw new Error('STOP_INVALID')
-      }
       await runTransaction(db, async (transaction) => {
         const tripRef = doc(db, 'trips', tripId)
         const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
-        const endpointRefs = ordered.length >= 2
-          ? [
-              doc(db, 'trips', tripId, 'stops', ordered[0]!.id),
-              doc(db, 'trips', tripId, 'stops', ordered[ordered.length - 1]!.id),
-            ]
-          : []
-        const [tripSnap, memberSnap, ...endpointSnaps] = await Promise.all([
+        const [tripSnap, memberSnap] = await Promise.all([
           transaction.get(tripRef),
           transaction.get(memberRef),
-          ...endpointRefs.map((ref) => transaction.get(ref)),
         ])
         if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
         if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
         if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
+
         const current = tripSnap.data()
         if (current.status !== 'active') throw new Error('TRIP_CLOSED')
+        const revision = current.updatedAt
+        if (!revision || typeof revision.toMillis !== 'function' || String(revision.toMillis()) !== expectedVersion) {
+          throw new Error('TRIP_CONFLICT')
+        }
         if (input.baseCurrency.trim().toUpperCase() !== current.baseCurrency) throw new Error('TRIP_CURRENCY_LOCKED')
 
-        if (endpointRefs.length) {
-          transaction.set(endpointRefs[0]!, toStopDocument(ordered[0]!, 0))
-          transaction.set(endpointRefs[1]!, toStopDocument(ordered[ordered.length - 1]!, ordered.length - 1))
-        }
+        transaction.set(
+          doc(db, 'trips', tripId, 'stops', ordered[0]!.id),
+          toStopDocument(ordered[0]!, 0),
+        )
+        transaction.set(
+          doc(db, 'trips', tripId, 'stops', ordered[ordered.length - 1]!.id),
+          toStopDocument(ordered[ordered.length - 1]!, ordered.length - 1),
+        )
         transaction.update(tripRef, {
           name: input.name.trim(),
           origin: input.origin.trim(),

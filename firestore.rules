@@ -420,10 +420,26 @@ service cloud.firestore {
         && request.resource.data.status in ['active', 'closed']
         && request.resource.data.updatedAt == request.time
         && (
-          (request.resource.data.status == resource.data.status
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt']))
-          || (request.resource.data.status == 'closed' && request.resource.data.closedAt == request.time)
-          || (request.resource.data.status == 'active' && resource.data.status == 'closed' && request.resource.data.closedAt == null)
+          (
+            resource.data.status == 'active'
+            && request.resource.data.status == 'active'
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt'])
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt'])
+            && (
+              (
+                resource.data.status == 'active'
+                && request.resource.data.status == 'closed'
+                && request.resource.data.closedAt == request.time
+              )
+              || (
+                resource.data.status == 'closed'
+                && request.resource.data.status == 'active'
+                && request.resource.data.closedAt == null
+              )
+            )
+          )
         );
 
       allow update: if (

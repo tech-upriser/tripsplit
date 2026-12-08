@@ -1,7 +1,7 @@
 'use client'
 
 import { Pencil } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -21,12 +21,14 @@ const labelClass = 'mb-1.5 block text-xs font-medium text-muted-foreground'
 
 export function TripDetailsDialog({
   trip,
+  version,
   onSave,
   currencyLocked = false,
   saving = false,
 }: {
   trip: CreateTripInput
-  onSave: (trip: CreateTripInput) => void | Promise<void>
+  version: string
+  onSave: (trip: CreateTripInput, expectedVersion: string) => void | Promise<void>
   currencyLocked?: boolean
   saving?: boolean
 }) {
@@ -39,9 +41,9 @@ export function TripDetailsDialog({
   const [baseCurrency, setBaseCurrency] = useState(trip.baseCurrency)
   const [description, setDescription] = useState(trip.description ?? '')
   const [error, setError] = useState('')
+  const [editingVersion, setEditingVersion] = useState(version)
 
-  useEffect(() => {
-    if (!open) return
+  function openEditor() {
     setName(trip.name)
     setOrigin(trip.origin)
     setDestination(trip.destination)
@@ -49,8 +51,10 @@ export function TripDetailsDialog({
     setEndDate(trip.endDate)
     setBaseCurrency(trip.baseCurrency)
     setDescription(trip.description ?? '')
+    setEditingVersion(version)
     setError('')
-  }, [open, trip])
+    setOpen(true)
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -73,23 +77,28 @@ export function TripDetailsDialog({
       stops[stops.length - 1] = { ...stops[stops.length - 1], name: destination.trim() }
     }
 
-    await onSave({
-      ...trip,
-      name: name.trim(),
-      origin: origin.trim(),
-      destination: destination.trim(),
-      startDate,
-      endDate,
-      baseCurrency: currencyLocked ? trip.baseCurrency : baseCurrency,
-      description: description.trim() || undefined,
-      stops,
-    })
-    setOpen(false)
+    setError('')
+    try {
+      await onSave({
+        ...trip,
+        name: name.trim(),
+        origin: origin.trim(),
+        destination: destination.trim(),
+        startDate,
+        endDate,
+        baseCurrency: currencyLocked ? trip.baseCurrency : baseCurrency,
+        description: description.trim() || undefined,
+        stops,
+      }, editingVersion)
+      setOpen(false)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Trip details could not be saved. Refresh and try again.')
+    }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <Button type="button" variant="outline" size="touch" onClick={() => setOpen(true)}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!saving) setOpen(nextOpen) }}>
+      <Button type="button" variant="outline" size="touch" onClick={openEditor}>
         <Pencil data-icon="inline-start" aria-hidden="true" />
         Edit trip details
       </Button>
