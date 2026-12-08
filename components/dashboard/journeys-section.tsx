@@ -98,8 +98,9 @@ export function JourneysSection({
   )
 }
 
-function JourneyCard({ trip }: { trip: TripCardView }) {
+export function JourneyCard({ trip }: { trip: TripCardView }) {
   const stopsBetween = trip.route.length - 2
+  const hasEndpoints = trip.route.length >= 2
   return (
     <Link
       href={trip.href}
@@ -125,11 +126,17 @@ function JourneyCard({ trip }: { trip: TripCardView }) {
           {trip.name}
         </h3>
         <p className="truncate text-sm text-foreground">
-          {trip.route[0]} → {trip.route[trip.route.length - 1]}
-          {stopsBetween > 0 && (
-            <span className="text-muted-foreground">
-              {' '}· {stopsBetween} {stopsBetween === 1 ? 'stop' : 'stops'} between
-            </span>
+          {hasEndpoints ? (
+            <>
+              {trip.route[0]} → {trip.route[trip.route.length - 1]}
+              {stopsBetween > 0 && (
+                <span className="text-muted-foreground">
+                  {' '}· {stopsBetween} {stopsBetween === 1 ? 'stop' : 'stops'} between
+                </span>
+              )}
+            </>
+          ) : (
+            trip.route[0] || trip.destination
           )}
         </p>
         <p className="text-sm text-muted-foreground">

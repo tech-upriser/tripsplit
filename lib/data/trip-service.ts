@@ -137,10 +137,15 @@ const tripServiceImplementation: TripService = {
 
         const inviteCode = createInviteCode()
         const inviteRef = doc(db, 'inviteCodes', inviteCode)
-        const existingMemberIds = Array.isArray(trip.memberIds) ? trip.memberIds : [trip.createdBy]
-        const memberIds = existingMemberIds.includes(user.uid)
-          ? existingMemberIds
-          : [...existingMemberIds, user.uid]
+        const rawMemberIds: unknown[] = Array.isArray(trip.memberIds) ? trip.memberIds : []
+        const seen = new Set<string>()
+        const memberIds: string[] = []
+        for (const candidate of [...rawMemberIds, trip.createdBy, user.uid]) {
+          if (typeof candidate === 'string' && candidate.trim() && !seen.has(candidate)) {
+            seen.add(candidate)
+            memberIds.push(candidate)
+          }
+        }
 
         transaction.update(tripRef, {
           inviteCode,

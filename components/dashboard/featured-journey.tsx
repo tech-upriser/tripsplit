@@ -11,19 +11,37 @@ import { cn } from '@/lib/utils'
 
 function eyebrowFor(trip: TripCardView) {
   if (trip.phase === 'in-progress') return 'You’re on the road'
-  if (trip.startsInDays === 1) return 'Leaving tomorrow'
-  return `Leaving in ${trip.startsInDays} days`
+  if (trip.phase === 'planning') {
+    if (trip.startsInDays === 1) return 'Still being planned · Leaving tomorrow'
+    if (typeof trip.startsInDays === 'number' && trip.startsInDays > 1) {
+      return `Still being planned · Leaving in ${trip.startsInDays} days`
+    }
+    return 'Still being planned'
+  }
+  if (trip.startsInDays === 1) return 'Upcoming · Leaving tomorrow'
+  if (typeof trip.startsInDays === 'number' && trip.startsInDays > 1) {
+    return `Upcoming · Leaving in ${trip.startsInDays} days`
+  }
+  return 'Upcoming trip'
 }
 
-export function FeaturedJourney({ trip }: { trip: TripCardView }) {
+export function FeaturedJourney({
+  trip,
+  priority = true,
+}: {
+  trip: TripCardView
+  priority?: boolean
+}) {
+  const headingId = `featured-title-${trip.id}`
+
   return (
-    <section aria-labelledby="featured-title">
+    <section aria-labelledby={headingId}>
       <article className="group relative isolate flex min-h-[32rem] flex-col justify-end overflow-hidden rounded-[2rem] bg-forest text-ivory shadow-lift sm:min-h-[30rem]">
         <Image
           src={trip.cover.src}
           alt={trip.cover.alt}
           fill
-          priority
+          priority={priority}
           sizes="(min-width: 1280px) 720px, (min-width: 1024px) 70vw, 100vw"
           className="-z-10 object-cover transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transition-none"
         />
@@ -36,10 +54,12 @@ export function FeaturedJourney({ trip }: { trip: TripCardView }) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <h2 id="featured-title" className="font-serif text-4xl leading-tight font-semibold text-balance sm:text-5xl">
+            <h2 id={headingId} className="font-serif text-4xl leading-tight font-semibold text-balance sm:text-5xl">
               {trip.name}
             </h2>
-            <RouteLine stops={trip.route} tone="inverse" className="text-sm text-ivory/90 sm:text-base" />
+            {trip.route.length > 0 && (
+              <RouteLine stops={trip.route} tone="inverse" className="text-sm text-ivory/90 sm:text-base" />
+            )}
           </div>
 
           <dl className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ivory/90">
@@ -55,10 +75,12 @@ export function FeaturedJourney({ trip }: { trip: TripCardView }) {
                 {trip.travellerCount} {trip.travellerCount === 1 ? 'traveller' : 'travellers'}
               </dd>
             </div>
-            <MemberAvatarStack
-              names={trip.memberNames}
-              avatarClassName="size-8 ring-forest"
-            />
+            {trip.memberNames.length > 0 && (
+              <MemberAvatarStack
+                names={trip.memberNames}
+                avatarClassName="size-8 ring-forest"
+              />
+            )}
           </dl>
 
           {trip.progress && <TripProgress {...trip.progress} />}
@@ -92,7 +114,7 @@ function TripProgress({ day, totalDays }: { day: number; totalDays: number }) {
       </p>
       <ol
         aria-label={`Day ${day} of ${totalDays}`}
-        className="flex gap-1.5"
+        className={cn('flex', totalDays > 21 ? 'gap-0.5' : 'gap-1.5')}
       >
         {Array.from({ length: totalDays }, (_, index) => (
           <li

@@ -1,27 +1,14 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, LoaderCircle } from 'lucide-react'
-import { collection, onSnapshot, query, where, type DocumentData, type QueryDocumentSnapshot } from 'firebase/firestore'
 
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import { JourneysSection } from '@/components/dashboard/journeys-section'
+import { createFirestoreTripsSource, subscribeToLiveTrips } from '@/lib/dashboard/live-trips-state'
+import { toTripCardView } from '@/lib/dashboard/trips'
 import { getFirestoreDb } from '@/lib/firebase/client'
-import { sortTrips, toTripCardView } from '@/lib/dashboard/trips'
 import type { TripSummary } from '@/lib/types/dashboard'
-
-function isTripSummary(value: unknown): value is TripSummary {
-  if (!value || typeof value !== 'object') return false
-  const trip = value as Partial<TripSummary>
-  return (
-    typeof trip.name === 'string' &&
-    typeof trip.destination === 'string' &&
-    typeof trip.startDate === 'string' &&
-    typeof trip.endDate === 'string' &&
-    Array.isArray(trip.route) &&
-    trip.route.every((stop) => typeof stop === 'string')
-  )
-}
 
 export function LiveTripsSection({
   today,
@@ -31,114 +18,46 @@ export function LiveTripsSection({
   justCreated?: boolean
 }) {
   const { authUser, userProfile, authLoading } = useAuthDialog()
+  const uid = authUser?.uid ?? null
+  const displayNameRef = useRef('You')
+  displayNameRef.current = userProfile?.displayName || authUser?.displayName || 'You'
   const [trips, setTrips] = useState<TripSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (authLoading) return
-    if (!authUser) {
+    if (!uid) {
       setTrips([])
+      setError('')
       setLoading(false)
       return
     }
 
-    const currentUser = authUser
-    const resolvedName = userProfile?.displayName || currentUser.displayName || 'You'
     const db = getFirestoreDb()
     if (!db) {
+      setTrips([])
       setError('Trips are temporarily unavailable. Please try again shortly.')
       setLoading(false)
       return
     }
 
+    setTrips([])
     setLoading(true)
     setError('')
-    const tripsCollection = collection(db, 'trips')
-    const ownTripsQuery = query(tripsCollection, where('createdBy', '==', currentUser.uid))
-    const memberTripsQuery = query(tripsCollection, where('memberIds', 'array-contains', currentUser.uid))
-    const ownRecords = new Map<string, TripSummary>()
-    const memberRecords = new Map<string, TripSummary>()
 
-    function mergeRecords() {
-      const merged = new Map([...ownRecords, ...memberRecords])
-      setTrips(sortTrips([...merged.values()], today))
-      setLoading(false)
-    }
-
-    function toTripSummary(tripDoc: QueryDocumentSnapshot<DocumentData>): TripSummary | null {
-      const data = tripDoc.data()
-      const route = Array.isArray(data.route) ? data.route : []
-      if (
-        typeof data.name !== 'string' ||
-        typeof data.destination !== 'string' ||
-        typeof data.startDate !== 'string' ||
-        typeof data.endDate !== 'string' ||
-        !route.every((stop: unknown) => typeof stop === 'string')
-      ) return null
-
-      return {
-        id: tripDoc.id,
-        name: data.name,
-        destination: data.destination,
-        startDate: data.startDate,
-        endDate: data.endDate,
-        route,
-        cover:
-          data.cover && typeof data.cover.src === 'string' && typeof data.cover.alt === 'string'
-            ? data.cover
-            : {
-                src: '/images/udaipur-lake.png',
-                alt: `${data.destination} travel cover`,
-              },
-        members: [{
-          userId: currentUser.uid,
-          name: resolvedName,
-        }],
-        memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
-        itineraryStatus: data.itineraryStatus === 'confirmed' ? 'confirmed' : 'draft',
-      }
-    }
-
-    const unsubscribeOwner = onSnapshot(
-      ownTripsQuery,
-      (snapshot) => {
-        ownRecords.clear()
-        for (const tripDoc of snapshot.docs) {
-          const trip = toTripSummary(tripDoc)
-          if (trip) ownRecords.set(trip.id, trip)
-        }
-        mergeRecords()
+    return subscribeToLiveTrips({
+      source: createFirestoreTripsSource(db),
+      uid,
+      resolvedName: displayNameRef.current,
+      today,
+      onChange(next) {
+        setTrips(next.trips)
+        setError(next.error)
+        setLoading(next.loading)
       },
-      (snapshotError) => {
-        console.error('Could not load owner-created TripSplit trips.', snapshotError)
-        setError('We couldn’t load your trips right now. Please refresh and try again.')
-        setLoading(false)
-      },
-    )
-
-    const unsubscribeMember = onSnapshot(
-      memberTripsQuery,
-      (snapshot) => {
-        memberRecords.clear()
-        for (const tripDoc of snapshot.docs) {
-          const trip = toTripSummary(tripDoc)
-          if (trip) memberRecords.set(trip.id, trip)
-        }
-        mergeRecords()
-      },
-      (snapshotError) => {
-        console.error('Could not load joined TripSplit trips.', snapshotError)
-        setError('We couldn’t load trips you’ve joined right now. Please refresh and try again.')
-        setLoading(false)
-      },
-    )
-
-    return () => {
-      unsubscribeOwner()
-      unsubscribeMember()
-    }
-  }, [authUser, userProfile?.displayName, authLoading, today])
+    })
+  }, [uid, authLoading, today])
 
   if (authLoading || loading) {
     return (

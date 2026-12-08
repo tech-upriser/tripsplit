@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 
 export function ProfileMenu({
   user,
+  isDemo = false,
   scenario,
   children,
   triggerClassName,
@@ -29,8 +30,15 @@ export function ProfileMenu({
   align?: 'start' | 'center' | 'end'
 }) {
   const { authUser, userProfile, authLoading, openAuth, signOut } = useAuthDialog()
-  const displayName = userProfile?.displayName || authUser?.displayName || user.displayName
-  const secondaryLabel = userProfile?.tripSplitId || (authUser ? 'TripSplit member' : 'Sign in to sync trips')
+  const emailName = authUser?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').trim()
+  const displayName =
+    userProfile?.displayName ||
+    authUser?.displayName ||
+    emailName ||
+    (isDemo ? user.displayName : authLoading ? 'Account' : 'Guest')
+  const secondaryLabel =
+    userProfile?.tripSplitId ||
+    (authUser ? 'TripSplit member' : 'Sign in to sync trips')
 
   async function handleSignOut() {
     const result = await signOut()

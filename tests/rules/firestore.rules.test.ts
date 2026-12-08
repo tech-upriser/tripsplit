@@ -1313,4 +1313,347 @@ describe('TripSplit Firestore security rules', () => {
       await assertSucceeds(okAccept.commit())
     })
   })
+
+  describe('End-to-end joined trips retrieval and membership boundaries', () => {
+    it('Scenario A: joining via invite code updates parent/member docs, returns trip in memberIds query, and blocks outsiders and memberIds tampering', async () => {
+      const userADb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const userBDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      const userCDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+
+      const tripId = 'trip-e2e-code'
+      const code = 'GOA72K'
+
+      // 1. User A creates a trip atomically
+      const createBatch = writeBatch(userADb)
+      createBatch.set(doc(userADb, 'trips', tripId), {
+        name: 'Goa Winter Escape',
+        origin: 'Mumbai',
+        destination: 'Goa',
+        startDate: '2026-12-15',
+        endDate: '2026-12-20',
+        baseCurrency: 'INR',
+        description: '',
+        cover: null,
+        route: ['Mumbai', 'Goa'],
+        inviteCode: code,
+        memberIds: [ADMIN_UID],
+        createdBy: ADMIN_UID,
+        createdByName: 'Aman Verma',
+        status: 'active',
+        itineraryStatus: 'draft',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      createBatch.set(doc(userADb, 'trips', tripId, 'members', ADMIN_UID), {
+        userId: ADMIN_UID,
+        name: 'Aman Verma',
+        tripSplitId: '@aman_4k8p',
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+      })
+      createBatch.set(doc(userADb, 'inviteCodes', code), {
+        tripId,
+        createdBy: ADMIN_UID,
+        createdAt: serverTimestamp(),
+        status: 'active',
+      })
+      await assertSucceeds(createBatch.commit())
+
+      // Tampering attempt: User B cannot replace ADMIN_UID in memberIds while joining
+      const tamperBatch = writeBatch(userBDb)
+      tamperBatch.set(doc(userBDb, 'trips', tripId, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: code,
+      })
+      tamperBatch.update(doc(userBDb, 'trips', tripId), {
+        memberIds: [NEW_JOINER_UID, 'uid-fake-replacement'],
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertFails(tamperBatch.commit())
+
+      // 2. User B joins atomically via the 6-character invite code
+      await assertSucceeds(getDoc(doc(userBDb, 'inviteCodes', code)))
+      const joinBatch = writeBatch(userBDb)
+      joinBatch.set(doc(userBDb, 'trips', tripId, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        inviteCode: code,
+      })
+      joinBatch.update(doc(userBDb, 'trips', tripId), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(joinBatch.commit())
+
+      // 3. Verify member doc, parent memberIds, and memberCount
+      const memberSnap = await assertSucceeds(getDoc(doc(userBDb, 'trips', tripId, 'members', NEW_JOINER_UID)))
+      if (!memberSnap.exists() || memberSnap.data().status !== 'joined' || memberSnap.data().role !== 'member') {
+        throw new Error('Joined member document was not created with expected role/status.')
+      }
+
+      const tripSnap = await assertSucceeds(getDoc(doc(userBDb, 'trips', tripId)))
+      const tripData = tripSnap.data()
+      if (!tripData || !Array.isArray(tripData.memberIds) || !tripData.memberIds.includes(NEW_JOINER_UID) || tripData.memberCount !== 2) {
+        throw new Error('Parent trip memberIds or memberCount did not update consistently after invite-code join.')
+      }
+
+      // 4. Exact joined-trip query returns the newly joined trip for User B
+      const joinedQuerySnap = await assertSucceeds(
+        getDocs(query(collection(userBDb, 'trips'), where('memberIds', 'array-contains', NEW_JOINER_UID))),
+      )
+      if (!joinedQuerySnap.docs.some((item) => item.id === tripId)) {
+        throw new Error('Joined-trip query did not return the trip joined via invite code.')
+      }
+      await assertSucceeds(getDocs(collection(userBDb, 'trips', tripId, 'members')))
+
+      // 5. Unrelated User C cannot open or enumerate the trip
+      await assertFails(getDoc(doc(userCDb, 'trips', tripId)))
+      await assertFails(getDocs(collection(userCDb, 'trips', tripId, 'members')))
+      await assertFails(getDocs(collection(userCDb, 'trips')))
+      const outsiderSnap = await assertSucceeds(
+        getDocs(query(collection(userCDb, 'trips'), where('memberIds', 'array-contains', OUTSIDER_UID))),
+      )
+      if (outsiderSnap.docs.some((item) => item.id === tripId)) {
+        throw new Error('Outsider query unexpectedly returned private trip.')
+      }
+    })
+
+    it('Scenario B: accepting an in-app invitation updates parent/member docs and returns the trip in memberIds query', async () => {
+      const userADb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const userBDb = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      const tripId = 'trip-e2e-invite'
+      const inviteId = `${tripId}_${NEW_JOINER_UID}`
+      const code = 'INV84M'
+
+      const createBatch = writeBatch(userADb)
+      createBatch.set(doc(userADb, 'trips', tripId), {
+        name: 'Kerala Backwaters',
+        origin: 'Kochi',
+        destination: 'Alleppey',
+        startDate: '2026-12-18',
+        endDate: '2026-12-22',
+        baseCurrency: 'INR',
+        description: '',
+        cover: null,
+        route: ['Kochi', 'Alleppey'],
+        inviteCode: code,
+        memberIds: [ADMIN_UID],
+        createdBy: ADMIN_UID,
+        createdByName: 'Aman Verma',
+        status: 'active',
+        itineraryStatus: 'draft',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      createBatch.set(doc(userADb, 'trips', tripId, 'members', ADMIN_UID), {
+        userId: ADMIN_UID,
+        name: 'Aman Verma',
+        tripSplitId: '@aman_4k8p',
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+      })
+      createBatch.set(doc(userADb, 'inviteCodes', code), {
+        tripId,
+        createdBy: ADMIN_UID,
+        createdAt: serverTimestamp(),
+        status: 'active',
+      })
+      await assertSucceeds(createBatch.commit())
+
+      // Admin sends in-app invitation to User B
+      await assertSucceeds(
+        setDoc(doc(userADb, 'tripInvitations', inviteId), {
+          id: inviteId,
+          tripId,
+          tripName: 'Kerala Backwaters',
+          tripOrigin: 'Kochi',
+          tripDestination: 'Alleppey',
+          senderUid: ADMIN_UID,
+          senderName: 'Aman Verma',
+          senderTripSplitId: '@aman_4k8p',
+          recipientUid: NEW_JOINER_UID,
+          recipientName: 'Meera Kapoor',
+          recipientTripSplitId: '@meera_7m2q',
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      )
+
+      // Before acceptance, pending invitee CANNOT read the private trip
+      await assertFails(getDoc(doc(userBDb, 'trips', tripId)))
+      const preAcceptSnap = await assertSucceeds(
+        getDocs(query(collection(userBDb, 'trips'), where('memberIds', 'array-contains', NEW_JOINER_UID))),
+      )
+      if (preAcceptSnap.docs.some((item) => item.id === tripId)) {
+        throw new Error('Pending invitee saw private trip before accepting invitation.')
+      }
+
+      // User B accepts invitation atomically
+      const acceptBatch = writeBatch(userBDb)
+      acceptBatch.set(doc(userBDb, 'trips', tripId, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera Kapoor',
+        tripSplitId: '@meera_7m2q',
+        role: 'member',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+        invitationId: inviteId,
+      })
+      acceptBatch.update(doc(userBDb, 'trips', tripId), {
+        memberIds: arrayUnion(NEW_JOINER_UID),
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      })
+      acceptBatch.update(doc(userBDb, 'tripInvitations', inviteId), {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(acceptBatch.commit())
+
+      // Verify exact joined-trip query and workspace read access
+      const postAcceptSnap = await assertSucceeds(
+        getDocs(query(collection(userBDb, 'trips'), where('memberIds', 'array-contains', NEW_JOINER_UID))),
+      )
+      if (!postAcceptSnap.docs.some((item) => item.id === tripId)) {
+        throw new Error('Joined-trip query did not return the trip after accepting in-app invitation.')
+      }
+      const tripSnap = await assertSucceeds(getDoc(doc(userBDb, 'trips', tripId)))
+      if (tripSnap.data()?.memberCount !== 2 || !tripSnap.data()?.memberIds?.includes(NEW_JOINER_UID)) {
+        throw new Error('Parent trip membership metadata was inconsistent after in-app invite acceptance.')
+      }
+      await assertSucceeds(getDocs(collection(userBDb, 'trips', tripId, 'members')))
+    })
+
+    it('Scenario C: enforces query isolation for outsiders, pending invitees, and former members', async () => {
+      // Former member can still list and read their historical trip
+      const formerDb = testEnv.authenticatedContext(FORMER_UID).firestore()
+      const formerTrips = await assertSucceeds(
+        getDocs(query(collection(formerDb, 'trips'), where('memberIds', 'array-contains', FORMER_UID))),
+      )
+      if (!formerTrips.docs.some((item) => item.id === TRIP_ID)) {
+        throw new Error('Former member lost historical list access to their trip.')
+      }
+
+      // Pending invitee cannot read private trip or find it via memberIds query
+      const pendingDb = testEnv.authenticatedContext(PENDING_UID).firestore()
+      await assertFails(getDoc(doc(pendingDb, 'trips', TRIP_ID)))
+      const pendingTrips = await assertSucceeds(
+        getDocs(query(collection(pendingDb, 'trips'), where('memberIds', 'array-contains', PENDING_UID))),
+      )
+      if (pendingTrips.docs.length !== 0) {
+        throw new Error('Pending invitee unexpectedly saw a trip before joining.')
+      }
+
+      // Outsider cannot query all trips or spoof another member's UID in query filters
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      await assertFails(getDocs(collection(outsiderDb, 'trips')))
+      await assertFails(
+        getDocs(query(collection(outsiderDb, 'trips'), where('createdBy', '==', ADMIN_UID))),
+      )
+      await assertFails(
+        getDocs(query(collection(outsiderDb, 'trips'), where('memberIds', 'array-contains', MEMBER_UID))),
+      )
+      // Outsider cannot add themselves directly to memberIds without a valid invite
+      await assertFails(
+        updateDoc(doc(outsiderDb, 'trips', TRIP_ID), {
+          memberIds: arrayUnion(OUTSIDER_UID),
+          memberCount: increment(1),
+          updatedAt: serverTimestamp(),
+        }),
+      )
+    })
+
+    it('Scenario D: legacy trips missing memberIds remain private, readable by creator, and queryable once repaired', async () => {
+      const legacyTripId = 'trip-legacy-no-member-ids'
+      const createdAt = Timestamp.fromDate(new Date('2025-10-01T08:00:00.000Z'))
+
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore()
+        await setDoc(doc(db, 'trips', legacyTripId), {
+          name: 'Legacy Ladakh Trip',
+          origin: 'Delhi',
+          destination: 'Leh',
+          startDate: '2025-10-01',
+          endDate: '2025-10-08',
+          baseCurrency: 'INR',
+          route: ['Delhi', 'Leh'],
+          createdBy: ADMIN_UID,
+          createdByName: 'Aman Verma',
+          status: 'active',
+          itineraryStatus: 'draft',
+          memberCount: 2,
+          createdAt,
+          updatedAt: createdAt,
+        })
+        await setDoc(doc(db, 'trips', legacyTripId, 'members', ADMIN_UID), {
+          userId: ADMIN_UID,
+          name: 'Aman Verma',
+          role: 'admin',
+          status: 'joined',
+          joinedAt: createdAt,
+        })
+        await setDoc(doc(db, 'trips', legacyTripId, 'members', MEMBER_UID), {
+          userId: MEMBER_UID,
+          name: 'Riya Sen',
+          role: 'member',
+          status: 'joined',
+          joinedAt: createdAt,
+        })
+      })
+
+      // Creator still retrieves legacy trip via createdBy query; outsider cannot read it
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const ownerSnap = await assertSucceeds(
+        getDocs(query(collection(adminDb, 'trips'), where('createdBy', '==', ADMIN_UID))),
+      )
+      if (!ownerSnap.docs.some((item) => item.id === legacyTripId)) {
+        throw new Error('Creator could not query legacy trip missing memberIds.')
+      }
+
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      await assertFails(getDoc(doc(outsiderDb, 'trips', legacyTripId)))
+
+      // Regular member cannot directly rewrite memberIds on a legacy trip
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(
+        updateDoc(doc(memberDb, 'trips', legacyTripId), {
+          memberIds: [ADMIN_UID, MEMBER_UID],
+          memberCount: 2,
+          updatedAt: serverTimestamp(),
+        }),
+      )
+
+      // After Admin-authorized migration repairs memberIds, joined-trip query succeeds for MEMBER_UID
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await updateDoc(doc(context.firestore(), 'trips', legacyTripId), {
+          memberIds: [ADMIN_UID, MEMBER_UID],
+          memberCount: 2,
+          updatedAt: serverTimestamp(),
+        })
+      })
+
+      const repairedSnap = await assertSucceeds(
+        getDocs(query(collection(memberDb, 'trips'), where('memberIds', 'array-contains', MEMBER_UID))),
+      )
+      if (!repairedSnap.docs.some((item) => item.id === legacyTripId)) {
+        throw new Error('Joined member could not query legacy trip after Admin membership repair.')
+      }
+    })
+  })
 })

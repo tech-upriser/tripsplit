@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 
 export function AppSidebar({
   user,
+  isDemo = false,
   scenario,
 }: {
   user: DashboardUser
@@ -23,12 +24,19 @@ export function AppSidebar({
   scenario?: DemoScenario
 }) {
   const { active } = useSectionNav()
-  const { authUser, userProfile } = useAuthDialog()
+  const { authUser, userProfile, authLoading } = useAuthDialog()
   const { openJoinTrip } = useJoinTripDialog()
   const homeHref = navHref('home', scenario)
   const profileActive = active === 'profile'
-  const displayName = userProfile?.displayName || authUser?.displayName || user.displayName
-  const subtitle = userProfile?.tripSplitId || 'Profile & account'
+  const emailName = authUser?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').trim()
+  const displayName =
+    userProfile?.displayName ||
+    authUser?.displayName ||
+    emailName ||
+    (isDemo ? user.displayName : authLoading ? 'Account' : 'Sign in')
+  const subtitle =
+    userProfile?.tripSplitId ||
+    (authUser ? 'Profile & account' : isDemo ? 'Profile & account' : 'Sync your trips')
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-card lg:flex">

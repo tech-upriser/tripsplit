@@ -57,16 +57,16 @@ export function Hero() {
         <div className="relative animate-in fade-in zoom-in-95 duration-1000 motion-reduce:animate-none">
           <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] shadow-lift sm:aspect-[5/4] lg:aspect-[4/5]">
             <Image
-              src="/images/hero-friends-rajasthan.webp"
-              alt="Four friends with backpacks overlooking a winding road and a historic hilltop fort in Rajasthan"
+              src="/assets/aistudio/Gemini_Generated_Image_2zzwgg2zzwgg2zzw_7842e8fd.png"
+              alt="Four friends with backpacks overlooking a winding road and a historic hilltop fort in Rajasthan beside a wooden signpost reading Route, Friends, Expenses, Memories"
               fill
               priority
               sizes="(min-width: 1024px) 520px, 100vw"
-              className="object-cover object-[50%_60%]"
+              className="object-cover object-[50%_72%]"
             />
           </div>
 
-          <div className="absolute -bottom-6 left-4 right-4 flex items-center gap-3 rounded-2xl border border-border bg-card/95 p-3.5 shadow-lift backdrop-blur sm:left-auto sm:right-6 sm:w-80">
+          <div className="absolute -bottom-6 left-4 right-4 flex items-center gap-3 rounded-2xl border border-border bg-card/95 p-3.5 shadow-lift backdrop-blur sm:left-6 sm:right-auto sm:w-80">
             <MemberAvatarStack
               names={members.slice(0, 3).map((m) => m.name)}
               avatarClassName="size-8"

@@ -30,6 +30,29 @@ export interface DashboardView {
   balances: CurrencyBalanceSummary[] | null
 }
 
+/**
+ * Builds a clean shell view for the live authenticated Home route without
+ * injecting demo user names, fictional trips, or demo notifications.
+ */
+export function buildLiveShellView(now: Date): DashboardView {
+  return {
+    source: 'live',
+    user: {
+      id: '',
+      displayName: 'Account',
+      firstName: '',
+      email: '',
+    },
+    todayLabel: formatLongDate(now),
+    hasTrips: false,
+    journeys: [],
+    allJourneys: [],
+    activity: [],
+    notifications: [],
+    balances: [],
+  }
+}
+
 export function buildDashboardView(data: DashboardData, now: Date): DashboardView {
   const today = toDateKey(now)
   const featuredTrip = selectFeaturedTrip(data.trips, today)

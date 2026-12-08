@@ -19,8 +19,12 @@ export interface DashboardUser {
 }
 
 export interface TripMembership {
+  /** Member document ID referenced by expenses and settlements (`trips/{tripId}/members/{id}`). */
+  memberId?: string
   userId: string
   name: string
+  role?: 'admin' | 'member'
+  status?: 'joined' | 'left' | 'pending-invite'
   /** Set when the member joined after the trip started. */
   joinedOn?: DateKey
   /** Set when the member left before the trip ended. */
@@ -30,9 +34,13 @@ export interface TripMembership {
 export interface TripSummary {
   id: string
   name: string
+  origin?: string
   destination: string
   startDate: DateKey
   endDate: DateKey
+  baseCurrency?: string
+  /** Firestore lifecycle status (`active` or `closed`). */
+  status?: 'active' | 'closed'
   /** Ordered stop names, origin first. */
   route: string[]
   cover: { src: string; alt: string }
@@ -70,6 +78,13 @@ export interface TripBalance {
   netMinor: number
 }
 
+/** Surfaces trips whose ledger contains invalid or incomplete entries so totals never silently mislead. */
+export interface TripLedgerIssue {
+  tripId: string
+  tripName: string
+  issueCount: number
+}
+
 export interface DashboardData {
   /** `demo` marks preview fixtures; never present them as real records. */
   source: 'demo' | 'live'
@@ -78,5 +93,6 @@ export interface DashboardData {
   activity: ActivityEvent[]
   /** `null` when balances could not be loaded. */
   balances: TripBalance[] | null
+  ledgerIssues?: TripLedgerIssue[]
   notificationsReadAt?: string
 }

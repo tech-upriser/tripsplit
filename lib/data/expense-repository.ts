@@ -28,7 +28,7 @@ function asIso(value: unknown, fallback = ''): string {
   return fallback
 }
 
-function mapExpense(id: string, data: Record<string, unknown>): TripExpense {
+export function mapExpense(id: string, data: Record<string, unknown>): TripExpense {
   const date = typeof data.date === 'string' ? data.date : ''
   return {
     id,
@@ -52,7 +52,7 @@ function mapExpense(id: string, data: Record<string, unknown>): TripExpense {
   }
 }
 
-function mapSettlement(id: string, data: Record<string, unknown>): TripSettlement {
+export function mapSettlement(id: string, data: Record<string, unknown>): TripSettlement {
   return {
     id,
     fromMemberId: typeof data.fromMemberId === 'string' ? data.fromMemberId : '',

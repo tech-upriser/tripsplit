@@ -27,18 +27,23 @@ function useGreeting() {
   )
 }
 
-export function Welcome({ firstName }: { firstName: string }) {
+export function Welcome({ firstName }: { firstName?: string }) {
   const greeting = useGreeting()
   const { authUser, userProfile } = useAuthDialog()
   const { openJoinTrip } = useJoinTripDialog()
+  const authName = (userProfile?.displayName || authUser?.displayName || '').trim()
+  const emailName = authUser?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || ''
+  const derivedEmailFirst = emailName
+    ? emailName.split(/\s+/)[0]!.replace(/^./, (char) => char.toUpperCase())
+    : ''
   const resolvedFirstName =
-    (userProfile?.displayName || authUser?.displayName)?.trim().split(/\s+/)[0] || firstName
+    authName.split(/\s+/)[0] || derivedEmailFirst || (firstName?.trim() ?? '')
 
   return (
     <section id="top" aria-labelledby="welcome-title" className="flex scroll-mt-24 flex-col gap-5">
       <div className="flex flex-col gap-3">
         <p className="eyebrow text-coral-ink">
-          {greeting}, {resolvedFirstName}.
+          {resolvedFirstName ? `${greeting}, ${resolvedFirstName}.` : `${greeting}.`}
         </p>
         <h1
           id="welcome-title"

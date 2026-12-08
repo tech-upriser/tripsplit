@@ -42,8 +42,8 @@ export function MemberAvatarStack({
 }) {
   return (
     <ul className={cn('flex -space-x-2', className)} aria-label={`${names.length} members`}>
-      {names.map((name) => (
-        <li key={name} title={name}>
+      {names.map((name, index) => (
+        <li key={`${name}-${index}`} title={name}>
           <MemberAvatar name={name} className={avatarClassName} />
           <span className="sr-only">{name}</span>
         </li>

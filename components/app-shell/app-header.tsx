@@ -4,6 +4,7 @@ import { navHref } from '@/components/app-shell/nav-items'
 import { NotificationsMenu } from '@/components/app-shell/notifications-menu'
 import { ProfileMenu } from '@/components/app-shell/profile-menu'
 import { Logo } from '@/components/brand/logo'
+import { TodayDateLabel } from '@/components/app-shell/today-date-label'
 import type { ActivityItemView } from '@/lib/dashboard/activity'
 import type { DemoScenario } from '@/lib/data/dashboard-repository'
 import type { DashboardUser } from '@/lib/types/dashboard'
@@ -31,7 +32,7 @@ export function AppHeader({
         >
           <Logo />
         </Link>
-        <p className="hidden font-serif text-lg text-primary italic lg:block">{todayLabel}</p>
+        <TodayDateLabel fallback={todayLabel} />
         <div className="flex items-center gap-1 sm:gap-2">
           <NotificationsMenu items={notifications} scenario={scenario} />
           <ProfileMenu user={user} isDemo={isDemo} scenario={scenario} triggerClassName="rounded-full p-1" />
