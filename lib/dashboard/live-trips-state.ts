@@ -187,7 +187,7 @@ export function subscribeToLiveTrips(options: {
       if (cancelled) return
       memberRecords.clear()
       for (const tripDoc of docs) {
-        const mapped = mapLiveTripDoc(tripDoc, uid, resolvedName)
+        const mapped = mapLiveTripDoc(tripDoc)
         if (mapped) memberRecords.set(mapped.id, mapped)
       }
       memberError = ''
