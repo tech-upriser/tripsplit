@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, LoaderCircle } from 'lucide-react'
 
 import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
@@ -17,10 +17,8 @@ export function LiveTripsSection({
   today: string
   justCreated?: boolean
 }) {
-  const { authUser, userProfile, authLoading } = useAuthDialog()
+  const { authUser, authLoading } = useAuthDialog()
   const uid = authUser?.uid ?? null
-  const displayNameRef = useRef('You')
-  displayNameRef.current = userProfile?.displayName || authUser?.displayName || 'You'
   const [trips, setTrips] = useState<TripSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -49,7 +47,6 @@ export function LiveTripsSection({
     return subscribeToLiveTrips({
       source: createFirestoreTripsSource(db),
       uid,
-      resolvedName: displayNameRef.current,
       today,
       onChange(next) {
         setTrips(next.trips)

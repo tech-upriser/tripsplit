@@ -1,7 +1,7 @@
 'use client'
 
 import { CalendarDays, Coins, Users } from 'lucide-react'
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 import { Fragment } from 'react'
 
 import { formatDateRange, toDateKey } from '@/lib/dashboard/dates'
@@ -21,7 +21,7 @@ export function TripJournalPreview({ draft }: { draft: CreateTripDraft }) {
       <div className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
         <div className="relative h-40">
           {draft.cover && (
-            <Image
+            <TripCoverImage
               src={draft.cover.src}
               alt={draft.cover.alt}
               fill

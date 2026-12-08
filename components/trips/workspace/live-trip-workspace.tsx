@@ -1,7 +1,7 @@
 'use client'
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -588,7 +588,7 @@ export function LiveTripWorkspace({
         )}
         <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
           <div className="relative h-64 sm:h-[22rem]">
-            <Image src={cover.src} alt={cover.alt} fill priority sizes="(min-width: 1024px) 1100px, 100vw" className="object-cover" />
+            <TripCoverImage src={cover.src} alt={cover.alt} fill priority sizes="(min-width: 1024px) 1100px, 100vw" className="object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-forest/95 via-forest/35 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8">
               <p className="mb-2 w-fit rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">

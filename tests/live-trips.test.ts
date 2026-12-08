@@ -83,7 +83,6 @@ describe('LiveTripsSection dual-query state controller', () => {
     const unsubscribe = subscribeToLiveTrips({
       source: mock.source,
       uid: 'uid-b',
-      resolvedName: 'Riya Sen',
       today: TODAY,
       onChange: (next) => states.push(next),
     })
@@ -127,7 +126,6 @@ describe('LiveTripsSection dual-query state controller', () => {
     const unsubscribe = subscribeToLiveTrips({
       source: mock.source,
       uid: 'uid-owner',
-      resolvedName: 'Aman Verma',
       today: TODAY,
       onChange: (next) => states.push(next),
     })
@@ -169,7 +167,6 @@ describe('LiveTripsSection dual-query state controller', () => {
     const unsubscribe = subscribeToLiveTrips({
       source: mock.source,
       uid: 'uid-a',
-      resolvedName: 'User A',
       today: TODAY,
       onChange: (next) => states.push(next),
     })
@@ -197,8 +194,6 @@ describe('LiveTripsSection dual-query state controller', () => {
         memberIds: ['uid-a', 'uid-b', 'uid-c'],
         memberCount: undefined,
       }),
-      'uid-b',
-      'Riya Sen',
     )
 
     expect(closedTrip).not.toBeNull()

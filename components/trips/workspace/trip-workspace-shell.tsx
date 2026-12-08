@@ -12,7 +12,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react'
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
@@ -121,7 +121,7 @@ function WorkspaceHero({ record }: { record: StoredDemoTrip }) {
   return (
     <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
       <div className="relative h-64 sm:h-[22rem]">
-        <Image
+        <TripCoverImage
           src={cover.src}
           alt={cover.alt}
           fill

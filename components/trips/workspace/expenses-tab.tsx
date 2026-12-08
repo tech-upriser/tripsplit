@@ -141,13 +141,6 @@ export function ExpensesTab({
     [members, enforceMembershipEligibility],
   )
 
-  const eligibleSet = useMemo(() => {
-    if (!enforceMembershipEligibility) {
-      return new Set(selectableMembers.map((member) => member.id))
-    }
-    return new Set(getEligibleExpenseMemberIds(selectableMembers, incurredAtPreview, overrideMemberIds))
-  }, [enforceMembershipEligibility, selectableMembers, incurredAtPreview, overrideMemberIds])
-
   const selectedMemberIds = participantIds.filter((id) => selectableMembers.some((member) => member.id === id))
   const parsedAmount = parseAmountToMinor(amount, currency)
   const equalShares = useMemo(
