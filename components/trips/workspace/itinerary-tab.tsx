@@ -39,6 +39,9 @@ function StopEditor({
   isLast,
   canMoveUp,
   canMoveDown,
+  readOnly,
+  canEdit,
+  saving,
   version,
   onSave,
   onMove,
@@ -50,6 +53,9 @@ function StopEditor({
   isLast: boolean
   canMoveUp: boolean
   canMoveDown: boolean
+  readOnly: boolean
+  canEdit: boolean
+  saving: boolean
   version: string
   onSave: (patch: Partial<TripStop>, expectedVersion: string) => void | Promise<void>
   onMove: (direction: -1 | 1) => void
@@ -293,6 +299,9 @@ export function ItineraryTab({
               isLast={index === stops.length - 1}
               canMoveUp={index > 1}
               canMoveDown={index < stops.length - 2}
+              readOnly={readOnly}
+              canEdit={canEdit}
+              saving={saving}
               version={version}
               onSave={(patch, expectedVersion) => updateStop(stop.id, patch, expectedVersion)}
               onMove={(direction) => { void moveStop(index, direction).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The route could not be reordered.')) }}
