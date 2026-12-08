@@ -22,7 +22,7 @@ export function FirstTripEmptyState() {
           src="/images/empty-journal.png"
           alt=""
           fill
-          priority
+          preload
           sizes="(min-width: 768px) 360px, 100vw"
           className="object-cover"
         />

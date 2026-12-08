@@ -27,10 +27,10 @@ function eyebrowFor(trip: TripCardView) {
 
 export function FeaturedJourney({
   trip,
-  priority = true,
+  preload = true,
 }: {
   trip: TripCardView
-  priority?: boolean
+  preload?: boolean
 }) {
   const headingId = `featured-title-${trip.id}`
 
@@ -41,7 +41,7 @@ export function FeaturedJourney({
           src={trip.cover.src}
           alt={trip.cover.alt}
           fill
-          priority={priority}
+          preload={preload}
           sizes="(min-width: 1280px) 720px, (min-width: 1024px) 70vw, 100vw"
           className="-z-10 object-cover transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transition-none"
         />

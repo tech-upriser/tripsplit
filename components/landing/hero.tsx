@@ -60,7 +60,7 @@ export function Hero() {
               src="/assets/aistudio/Gemini_Generated_Image_2zzwgg2zzwgg2zzw_7842e8fd.png"
               alt="Four friends with backpacks overlooking a winding road and a historic hilltop fort in Rajasthan beside a wooden signpost reading Route, Friends, Expenses, Memories"
               fill
-              priority
+              preload
               sizes="(min-width: 1024px) 520px, 100vw"
               className="object-cover object-[50%_72%]"
             />

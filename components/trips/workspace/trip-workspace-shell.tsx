@@ -125,7 +125,7 @@ function WorkspaceHero({ record }: { record: StoredDemoTrip }) {
           src={cover.src}
           alt={cover.alt}
           fill
-          priority
+          preload
           sizes="(min-width: 1024px) 1100px, 100vw"
           className="object-cover"
         />
