@@ -779,16 +779,16 @@ export function LiveTripWorkspace({
           </div>
         )}
 
-        {activeTab === 'itinerary' && (
+        {activeTab === 'itinerary' && liveTripInput && (
           <Suspense fallback={<div className="min-h-40 rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">Loading itinerary…</div>}>
             <ItineraryTab
-                        trip={liveTripInput}
-                        version={currentTripVersion()}
-                        onSaveTrip={handleSaveLiveItinerary}
-                        readOnly={readOnly || trip.status === 'closed'}
-                        canEdit={isActiveMember}
-                        saving={tripMutationBusy}
-                      />
+              trip={liveTripInput}
+              version={currentTripVersion()}
+              onSaveTrip={handleSaveLiveItinerary}
+              readOnly={readOnly || trip.status === 'closed'}
+              canEdit={isActiveMember}
+              saving={tripMutationBusy}
+            />
           </Suspense>
         )}
 
