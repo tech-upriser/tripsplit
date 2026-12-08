@@ -278,7 +278,7 @@ export function ItineraryTab({
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
-      {!canEdit && !readOnly && <p className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Only the Trip Admin can edit the shared itinerary.</p>}
+      {!canEdit && !readOnly && <p className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Every active trip member can edit the shared itinerary.</p>}
       {readOnly && <p className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">This trip is read-only. Reopen it to change the itinerary.</p>}
       <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
         <div className="mb-6">

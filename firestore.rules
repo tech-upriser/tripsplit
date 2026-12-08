@@ -641,8 +641,12 @@ service cloud.firestore {
       match /stops/{stopId} {
         allow get, list: if isTripParticipant(tripId);
 
-        allow create: if isTripAdmin(tripId)
-          && get(tripPath(tripId)).data.status == 'active'
+        allow create: if (
+            isTripAdmin(tripId)
+            || isTripMember(tripId)
+            || isTripAdminAfterCreate(tripId)
+          )
+          && getAfter(tripPath(tripId)).data.status == 'active'
           && request.resource.data.keys().hasOnly(['id', 'name', 'order', 'arrivalAt', 'departureAt', 'stayDuration', 'notes', 'modeToNext'])
           && request.resource.data.id == stopId
           && request.resource.data.name is string

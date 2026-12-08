@@ -20,6 +20,7 @@ import {
   subscribeToIncomingInvitations,
 } from '@/lib/data/invitation-service'
 import type { TripInvitation } from '@/lib/types/invitation'
+import { useLiveDashboard } from '@/lib/dashboard/use-live-dashboard'
 
 function formatInviteDate(iso: string) {
   if (!iso) return 'Just now'
@@ -37,6 +38,7 @@ export function NotificationsMenu({
 }) {
   const router = useRouter()
   const { authUser } = useAuthDialog()
+  const { notifications: liveActivity } = useLiveDashboard()
   const { setActive } = useSectionNav()
   const [open, setOpen] = useState(false)
   const [invitations, setInvitations] = useState<TripInvitation[]>([])
@@ -54,6 +56,7 @@ export function NotificationsMenu({
 
   const pendingCount = invitations.length
   const showDemoActivity = !authUser && items.length > 0
+  const activityItems = authUser ? liveActivity : items
   const badgeCount = authUser ? pendingCount : 0
 
   async function handleAccept(invitation: TripInvitation) {
@@ -108,82 +111,108 @@ export function NotificationsMenu({
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={8} className="w-[min(24rem,calc(100vw-2rem))] gap-0 rounded-2xl p-0 shadow-lift">
         <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3.5">
-          <p className="font-serif text-lg font-semibold text-primary">Trip invitations</p>
+          <p className="font-serif text-lg font-semibold text-primary">Notifications</p>
           <p className="text-xs font-medium text-muted-foreground">
-            {pendingCount > 0 ? `${pendingCount} pending` : 'All caught up'}
+            {pendingCount + (authUser ? activityItems.length : 0) > 0 ? `${pendingCount} invitations · ${activityItems.length} updates` : 'All caught up'}
           </p>
         </div>
 
         {authUser ? (
-          pendingCount === 0 ? (
+          pendingCount === 0 && activityItems.length === 0 ? (
             <p className="px-4 py-6 text-sm leading-relaxed text-muted-foreground">
-              No pending trip invitations right now. When a friend invites you using your TripSplit ID, it will appear here.
+              You&apos;re all caught up. New TripSplit invitations and updates from your trips will appear here.
             </p>
           ) : (
-            <ul className="flex max-h-96 flex-col divide-y divide-border overflow-y-auto p-2" data-testid="incoming-invitations-list">
-              {invitations.map((invitation) => {
-                const isBusy = busyId === invitation.id
-                return (
-                  <li key={invitation.id} data-testid={`invitation-item-${invitation.id}`} className="flex flex-col gap-3 rounded-xl p-3">
-                    <div className="flex items-start gap-3">
-                      <MemberAvatar name={invitation.senderName} className="size-9 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-serif text-base font-semibold text-primary">{invitation.tripName}</p>
-                        {(invitation.tripOrigin || invitation.tripDestination) && (
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                            <MapPin className="size-3 shrink-0" aria-hidden="true" />
-                            <span>
-                              {[invitation.tripOrigin, invitation.tripDestination].filter(Boolean).join(' → ')}
-                            </span>
-                          </p>
-                        )}
-                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                          Invited by <span className="font-semibold text-foreground">{invitation.senderName}</span>
-                          {invitation.senderTripSplitId && (
-                            <>
-                              {' '}
-                              <span className="font-mono text-[11px] text-primary">{invitation.senderTripSplitId}</span>
-                            </>
-                          )}
-                          {' · '}
-                          <time dateTime={invitation.createdAt}>{formatInviteDate(invitation.createdAt)}</time>
-                        </p>
-                      </div>
-                    </div>
+            <div className="max-h-96 overflow-y-auto">
+              {pendingCount > 0 && (
+                <section className="p-2" aria-label="Incoming trip invitations">
+                  <p className="px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Invitations</p>
+                  <ul className="flex flex-col divide-y divide-border" data-testid="incoming-invitations-list">
+                    {invitations.map((invitation) => {
+                      const isBusy = busyId === invitation.id
+                      return (
+                        <li key={invitation.id} data-testid={`invitation-item-${invitation.id}`} className="flex flex-col gap-3 rounded-xl p-3">
+                          <div className="flex items-start gap-3">
+                            <MemberAvatar name={invitation.senderName} className="size-9 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-serif text-base font-semibold text-primary">{invitation.tripName}</p>
+                              {(invitation.tripOrigin || invitation.tripDestination) && (
+                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+                                  <MapPin className="size-3 shrink-0" aria-hidden="true" />
+                                  <span>{[invitation.tripOrigin, invitation.tripDestination].filter(Boolean).join(' → ')}</span>
+                                </p>
+                              )}
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                Invited by <span className="font-semibold text-foreground">{invitation.senderName}</span>
+                                {invitation.senderTripSplitId && (
+                                  <> <span className="font-mono text-[11px] text-primary">{invitation.senderTripSplitId}</span></>
+                                )}
+                                {' · '}
+                                <time dateTime={invitation.createdAt}>{formatInviteDate(invitation.createdAt)}</time>
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pl-12">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyId !== null}
+                              data-testid={`invitation-accept-${invitation.id}`}
+                              onClick={() => void handleAccept(invitation)}
+                              className="flex-1"
+                            >
+                              {isBusy ? (
+                                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Check data-icon="inline-start" aria-hidden="true" />
+                              )}
+                              Accept
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyId !== null}
+                              data-testid={`invitation-decline-${invitation.id}`}
+                              onClick={() => void handleDecline(invitation)}
+                              className="flex-1"
+                            >
+                              <X data-icon="inline-start" aria-hidden="true" />
+                              Ignore
+                            </Button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )}
 
-                    <div className="flex items-center gap-2 pl-12">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busyId !== null}
-                        data-testid={`invitation-accept-${invitation.id}`}
-                        onClick={() => void handleAccept(invitation)}
-                        className="flex-1"
-                      >
-                        {isBusy ? (
-                          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Check data-icon="inline-start" aria-hidden="true" />
-                        )}
-                        Accept
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId !== null}
-                        data-testid={`invitation-decline-${invitation.id}`}
-                        onClick={() => void handleDecline(invitation)}
-                        className="flex-1"
-                      >
-                        <X data-icon="inline-start" aria-hidden="true" />
-                        Decline
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+              {activityItems.length > 0 && (
+                <section className="border-t border-border p-2" aria-label="Recent trip activity">
+                  <p className="px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Recent trip activity</p>
+                  <ul className="flex flex-col gap-1">
+                    {activityItems.map((item) => (
+                      <li key={item.id} className="flex gap-3 rounded-xl p-2.5">
+                        <MemberAvatar name={item.actorName} className="size-8 shrink-0" />
+                        <div className="flex min-w-0 flex-col gap-0.5 text-sm leading-relaxed">
+                          <p className="text-foreground">
+                            <span className="font-semibold">{item.actorName}</span> {item.description}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            <Link href={item.tripHref} className="font-medium text-primary underline-offset-4 hover:underline">
+                              {item.tripName}
+                            </Link>
+                            {' · '}
+                            <time dateTime={item.occurredAt}>{item.timeLabel}</time>
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           )
         ) : showDemoActivity ? (
           <ul className="flex max-h-80 flex-col overflow-y-auto p-2">

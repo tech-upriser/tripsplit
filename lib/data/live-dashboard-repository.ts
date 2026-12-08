@@ -17,6 +17,7 @@ import { getFirestoreDb } from '@/lib/firebase/client'
 import { computeTripBalances, isIsoDate } from '@/lib/trips/balances'
 import { buildTripReport } from '@/lib/trips/report'
 import type {
+  ActivityEvent,
   DateKey,
   TripBalance,
   TripLedgerIssue,
@@ -88,6 +89,7 @@ export interface LiveDashboardSnapshot {
   trips: TripSummary[]
   balances: CurrencyBalanceSummary[] | null
   ledgerIssues: TripLedgerIssue[]
+  activity?: ActivityEvent[]
   error: string | null
   balancesError: string | null
 }
@@ -579,6 +581,84 @@ interface TripSubState {
   unsubscribers: Unsubscribe[]
 }
 
+function buildLiveActivityEvents(entries: readonly TripSubState[], userUid: string): ActivityEvent[] {
+  const events: ActivityEvent[] = []
+
+  for (const entry of entries) {
+    const actorFor = (uid: string) => {
+      const member = entry.members.find((item) => item.userId === uid || item.id === uid)
+      return { id: uid, name: member?.name ?? 'A traveller' }
+    }
+
+    for (const member of entry.members) {
+      if (member.joinedAt) {
+        events.push({
+          id: `member-joined-${entry.trip.id}-${member.id}`,
+          tripId: entry.trip.id,
+          tripName: entry.trip.name,
+          actor: { id: member.userId, name: member.name },
+          occurredAt: member.joinedAt,
+          kind: 'member-joined',
+        })
+      }
+      if (member.leftAt) {
+        events.push({
+          id: `member-left-${entry.trip.id}-${member.id}`,
+          tripId: entry.trip.id,
+          tripName: entry.trip.name,
+          actor: { id: member.userId, name: member.name },
+          occurredAt: member.leftAt,
+          kind: 'member-left',
+        })
+      }
+    }
+
+    for (const expense of entry.expenses) {
+      if (!expense.createdAt || !expense.createdBy || !Number.isFinite(Date.parse(expense.createdAt))) continue
+      events.push({
+        id: `expense-${entry.trip.id}-${expense.id}`,
+        tripId: entry.trip.id,
+        tripName: entry.trip.name,
+        actor: actorFor(expense.createdBy),
+        occurredAt: expense.createdAt,
+        kind: 'expense-added',
+        label: expense.title || 'shared',
+        amountMinor: expense.amountMinor,
+        currency: expense.currency,
+      })
+    }
+
+    for (const settlement of entry.settlements) {
+      if (
+        settlement.status !== 'recorded' ||
+        !settlement.createdAt ||
+        !settlement.createdBy ||
+        !Number.isFinite(Date.parse(settlement.createdAt))
+      ) continue
+      const recipient = entry.members.find((item) => item.id === settlement.toMemberId)
+      const toName = recipient?.userId === userUid
+        ? userUid
+        : recipient?.name ?? 'another traveller'
+      events.push({
+        id: `settlement-${entry.trip.id}-${settlement.id}`,
+        tripId: entry.trip.id,
+        tripName: entry.trip.name,
+        actor: actorFor(settlement.createdBy),
+        occurredAt: settlement.createdAt,
+        kind: 'settlement-recorded',
+        toName,
+        amountMinor: settlement.amountMinor,
+        currency: settlement.currency,
+      })
+    }
+  }
+
+  return events
+    .filter((event) => Number.isFinite(Date.parse(event.occurredAt)))
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .slice(0, 100)
+}
+
 /**
  * Orchestrates real-time subscriptions for the authenticated user's dashboard:
  * - Queries owned (`createdBy == uid`) and joined (`memberIds array-contains uid`) trips.
@@ -601,6 +681,7 @@ export function subscribeToLiveDashboard(
       trips: [],
       balances: null,
       ledgerIssues: [],
+      activity: [],
       error: 'Your trips are temporarily unavailable right now. Please try again in a moment.',
       balancesError: 'We could not connect to your balances right now.',
     })
@@ -646,6 +727,7 @@ export function subscribeToLiveDashboard(
         trips: [],
         balances: null,
         ledgerIssues: [],
+        activity: [],
         error: topLevelError,
         balancesError: topLevelError,
       })
@@ -658,6 +740,7 @@ export function subscribeToLiveDashboard(
         trips: [],
         balances: null,
         ledgerIssues: [],
+        activity: [],
         error: null,
         balancesError: null,
       })
@@ -673,6 +756,7 @@ export function subscribeToLiveDashboard(
         trips: [],
         balances: null,
         ledgerIssues: [],
+        activity: [],
         error: null,
         balancesError: null,
       })
@@ -695,6 +779,7 @@ export function subscribeToLiveDashboard(
         trips,
         balances: null,
         ledgerIssues: [],
+        activity: [],
         error: null,
         balancesError: 'Some trip expenses or payments could not be loaded just now. Try again in a moment.',
       })
@@ -717,6 +802,7 @@ export function subscribeToLiveDashboard(
       trips,
       balances: computed.hasUnreconciledCorruption ? null : computed.summaries,
       ledgerIssues: computed.ledgerIssues,
+      activity: buildLiveActivityEvents(activeEntries, userUid),
       error: null,
       balancesError: computed.hasUnreconciledCorruption
         ? 'Some trip balances could not be reconciled safely. Open the affected trip to review its ledger.'
