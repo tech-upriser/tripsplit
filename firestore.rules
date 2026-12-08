@@ -35,31 +35,30 @@ service cloud.firestore {
     }
 
     function isTripMember(tripId) {
-      return signedIn()
-        && exists(memberPath(tripId, request.auth.uid))
-        && get(memberPath(tripId, request.auth.uid)).data.status == 'joined';
+      let member = get(memberPath(tripId, request.auth.uid));
+      return signedIn() && member.data.status == 'joined';
     }
 
-    // Active and former members retain read access to the trip history they helped create.
-    // Pending invitees cannot read private trip subcollections before joining.
     function isTripParticipant(tripId) {
-      return signedIn()
-        && exists(memberPath(tripId, request.auth.uid))
-        && get(memberPath(tripId, request.auth.uid)).data.status in ['joined', 'left'];
+      let member = get(memberPath(tripId, request.auth.uid));
+      return signedIn() && member.data.status in ['joined', 'left'];
     }
 
     function isTripAdmin(tripId) {
-      return isTripMember(tripId)
-        && get(memberPath(tripId, request.auth.uid)).data.role == 'admin';
+      let member = get(memberPath(tripId, request.auth.uid));
+      return signedIn()
+        && member.data.status == 'joined'
+        && member.data.role == 'admin';
     }
 
     function isTripAdminAfterCreate(tripId) {
       let member = getAfter(memberPath(tripId, request.auth.uid));
+      let trip = getAfter(tripPath(tripId));
       return signedIn()
         && member.data.userId == request.auth.uid
         && member.data.role == 'admin'
         && member.data.status == 'joined'
-        && getAfter(tripPath(tripId)).data.createdBy == request.auth.uid;
+        && trip.data.createdBy == request.auth.uid;
     }
 
     function validHandle(handle) {
@@ -400,12 +399,14 @@ service cloud.firestore {
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.createdBy == request.auth.uid
         && getAfter(inviteCodePath(request.resource.data.inviteCode)).data.status == 'active';
 
-      // Admin-only trip settings and lifecycle changes.
+      // Every joined member can edit shared trip details while the trip is active.
+      // Currency and lifecycle status remain protected from ordinary member edits.
       allow update: if signedIn()
-        && isTripAdmin(tripId)
+        && isTripMember(tripId)
+        && resource.data.status == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'origin', 'destination', 'startDate', 'endDate', 'baseCurrency',
-          'description', 'cover', 'route', 'status', 'closedAt', 'updatedAt'
+          'name', 'origin', 'destination', 'startDate', 'endDate',
+          'description', 'cover', 'route', 'updatedAt'
         ])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
@@ -416,29 +417,26 @@ service cloud.firestore {
         && request.resource.data.startDate is string
         && request.resource.data.endDate is string
         && request.resource.data.endDate >= request.resource.data.startDate
-        && request.resource.data.baseCurrency == resource.data.baseCurrency
-        && request.resource.data.status in ['active', 'closed']
+        && request.resource.data.route is list
+        && request.resource.data.updatedAt == request.time;
+
+      // Only the Admin may close or reopen a trip.
+      allow update: if signedIn()
+        && isTripAdmin(tripId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'closedAt', 'updatedAt'
+        ])
         && request.resource.data.updatedAt == request.time
         && (
           (
             resource.data.status == 'active'
-            && request.resource.data.status == 'active'
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt'])
+            && request.resource.data.status == 'closed'
+            && request.resource.data.closedAt == request.time
           )
           || (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt'])
-            && (
-              (
-                resource.data.status == 'active'
-                && request.resource.data.status == 'closed'
-                && request.resource.data.closedAt == request.time
-              )
-              || (
-                resource.data.status == 'closed'
-                && request.resource.data.status == 'active'
-                && request.resource.data.closedAt == null
-              )
-            )
+            resource.data.status == 'closed'
+            && request.resource.data.status == 'active'
+            && request.resource.data.closedAt == null
           )
         );
 
@@ -642,8 +640,7 @@ service cloud.firestore {
         allow get, list: if isTripParticipant(tripId);
 
         allow create: if (
-            isTripAdmin(tripId)
-            || isTripMember(tripId)
+            isTripMember(tripId)
             || isTripAdminAfterCreate(tripId)
           )
           && getAfter(tripPath(tripId)).data.status == 'active'
