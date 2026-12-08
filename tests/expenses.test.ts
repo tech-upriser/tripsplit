@@ -5,6 +5,7 @@ import {
   exactSplitsMatchTotal,
   formatMinorAmount,
   formatMinorAmountForInput,
+  isExpenseVersionCurrent,
   parseAmountToMinor,
   parseAmountToMinorAllowZero,
   splitAmountEqually,
@@ -163,6 +164,17 @@ describe('lib/trips/expenses — currency precision & parsing', () => {
       expect(formatMinorAmountForInput(123_456, 'JPY')).toBe('123456')
       expect(formatMinorAmountForInput(1_255, 'KWD')).toBe('1.255')
     })
+  })
+})
+
+describe('lib/trips/expenses — optimistic edit versions', () => {
+  it('accepts the version originally loaded and rejects stale or missing versions', () => {
+    const original = '2026-12-08T10:00:00.000Z'
+    expect(isExpenseVersionCurrent(original, original)).toBe(true)
+    expect(isExpenseVersionCurrent(original, '2026-12-08T10:00:01.000Z')).toBe(false)
+    expect(isExpenseVersionCurrent(undefined, original)).toBe(false)
+    expect(isExpenseVersionCurrent('not-a-date', original)).toBe(false)
+    expect(isExpenseVersionCurrent(original, '')).toBe(false)
   })
 })
 
