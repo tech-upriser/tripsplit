@@ -85,11 +85,12 @@ export function ExpensesTab({
   isAdmin?: boolean
   enforceMembershipEligibility?: boolean
   onSaveExpenses?: (expenses: TripExpense[]) => void
-  onSaveExpense?: (expense: TripExpense) => Promise<void>
+  onSaveExpense?: (expense: TripExpense, expectedUpdatedAt?: string) => Promise<void>
   onDeleteExpense?: (expenseId: string) => Promise<void>
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingVersion, setEditingVersion] = useState<string | undefined>(undefined)
   const [editingIncurredAt, setEditingIncurredAt] = useState<string | undefined>(undefined)
   const [title, setTitle] = useState('')
   const [amount, setAmount] = useState('')
@@ -154,6 +155,7 @@ export function ExpensesTab({
       : selectableMembers.map((member) => member.id)
 
     setEditingId(null)
+    setEditingVersion(undefined)
     setEditingIncurredAt(undefined)
     setTitle('')
     setAmount('')
@@ -175,6 +177,7 @@ export function ExpensesTab({
 
   function openEditExpense(expense: TripExpense) {
     setEditingId(expense.id)
+    setEditingVersion(expense.updatedAt)
     setEditingIncurredAt(expense.incurredAt)
     setTitle(expense.title)
     setAmount(formatMinorAmountForInput(expense.amountMinor, currency))
@@ -311,7 +314,7 @@ export function ExpensesTab({
     setActionError('')
     try {
       if (onSaveExpense) {
-        await onSaveExpense(nextExpense)
+        await onSaveExpense(nextExpense, editingId ? editingVersion : undefined)
       } else if (onSaveExpenses) {
         onSaveExpenses(
           existing
