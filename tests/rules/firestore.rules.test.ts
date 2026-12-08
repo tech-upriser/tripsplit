@@ -1221,6 +1221,15 @@ describe('TripSplit Firestore security rules', () => {
 
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
 
+      // The transaction reads the deterministic invitation path before creating it.
+      // A signed-in user may read a missing document (which contains no private data).
+      const missingInvite = await assertSucceeds(
+        getDoc(doc(adminDb, 'tripInvitations', inviteId)),
+      )
+      if (missingInvite.exists()) {
+        throw new Error('The invitation path should be empty before the Admin sends an invitation.')
+      }
+
       // Admin cannot invite self
       await assertFails(
         setDoc(doc(adminDb, 'tripInvitations', `${TRIP_ID}_${ADMIN_UID}`), invitationPayload(TRIP_ID, ADMIN_UID)),

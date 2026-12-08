@@ -266,9 +266,12 @@ service cloud.firestore {
 
     // In-app trip invitations keyed deterministically as `{tripId}_{recipientUid}`.
     match /tripInvitations/{invitationId} {
+      // The sender transaction reads the deterministic invitation path before its first write.
+      // Missing documents contain no data; existing invitations remain private to the recipient/Admin.
       allow get: if signedIn()
         && (
-          resource.data.recipientUid == request.auth.uid
+          !exists(invitationPath(invitationId))
+          || resource.data.recipientUid == request.auth.uid
           || isTripAdmin(resource.data.tripId)
         );
 
