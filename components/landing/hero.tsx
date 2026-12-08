@@ -57,8 +57,8 @@ export function Hero() {
         <div className="relative animate-in fade-in zoom-in-95 duration-1000 motion-reduce:animate-none">
           <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] shadow-lift sm:aspect-[5/4] lg:aspect-[4/5]">
             <Image
-              src="/images/hero-friends-rajasthan.png"
-              alt="Four friends laughing as they walk along the ramparts of a hilltop fort in Rajasthan at golden hour"
+              src="/images/hero-friends-rajasthan.webp"
+              alt="Four friends with backpacks overlooking a winding road and a historic hilltop fort in Rajasthan"
               fill
               priority
               sizes="(min-width: 1024px) 520px, 100vw"
