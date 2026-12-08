@@ -366,6 +366,7 @@ const tripServiceImplementation: TripService = {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
@@ -465,8 +466,8 @@ const tripServiceImplementation: TripService = {
 
         const current = tripSnap.data()
         if (current.status !== 'active') throw new Error('TRIP_CLOSED')
-        const revision = current.updatedAt
-        if (!revision || typeof revision.toMillis !== 'function' || String(revision.toMillis()) !== expectedVersion) {
+        const revision = typeof current.planVersion === 'number' ? current.planVersion : 0
+        if (!Number.isSafeInteger(revision) || String(revision) !== expectedVersion) {
           throw new Error('TRIP_CONFLICT')
         }
         if (input.baseCurrency.trim().toUpperCase() !== current.baseCurrency) throw new Error('TRIP_CURRENCY_LOCKED')
@@ -489,6 +490,7 @@ const tripServiceImplementation: TripService = {
           description: input.description?.trim() ?? '',
           cover: input.cover ?? current.cover ?? null,
           route: ordered.map((stop) => stop.name.trim()),
+          planVersion: revision + 1,
           updatedAt: serverTimestamp(),
         })
       })
@@ -529,8 +531,8 @@ const tripServiceImplementation: TripService = {
         if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
         const trip = tripSnap.data()
         if (trip.status !== 'active') throw new Error('TRIP_CLOSED')
-        const revision = trip.updatedAt
-        if (!revision || typeof revision.toMillis !== 'function' || revision.toMillis().toString() !== expectedVersion) {
+        const revision = typeof trip.planVersion === 'number' ? trip.planVersion : 0
+        if (!Number.isSafeInteger(revision) || revision.toString() !== expectedVersion) {
           throw new Error('TRIP_CONFLICT')
         }
         if (stopSnaps.some((snapshot) => !snapshot.exists())) throw new Error('TRIP_CONFLICT')
@@ -548,6 +550,7 @@ const tripServiceImplementation: TripService = {
           origin: ordered[0]!.name.trim(),
           destination: ordered[ordered.length - 1]!.name.trim(),
           route: ordered.map((stop) => stop.name.trim()),
+          planVersion: revision + 1,
           updatedAt: serverTimestamp(),
         })
       })

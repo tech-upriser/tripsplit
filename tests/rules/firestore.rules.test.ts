@@ -76,6 +76,7 @@ async function seedBaseFixtures() {
       status: 'active',
       itineraryStatus: 'draft',
       memberCount: 3,
+      planVersion: 0,
       createdAt,
       updatedAt: createdAt,
     })
@@ -210,6 +211,7 @@ async function seedBaseFixtures() {
       status: 'closed',
       itineraryStatus: 'final',
       memberCount: 2,
+      planVersion: 0,
       createdAt,
       updatedAt: createdAt,
     })
@@ -434,6 +436,7 @@ describe('TripSplit Firestore security rules', () => {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
@@ -476,16 +479,19 @@ describe('TripSplit Firestore security rules', () => {
         endDate: '2026-12-08',
         description: 'Updated group plan',
         route: ['Delhi', 'Ajmer', 'Jaisalmer'],
+        planVersion: 1,
         updatedAt: serverTimestamp(),
       }))
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
       await assertSucceeds(updateDoc(doc(memberDb, 'trips', TRIP_ID), {
         name: 'Collaborative member edit',
+        planVersion: 2,
         updatedAt: serverTimestamp(),
       }))
       await assertFails(updateDoc(doc(adminDb, 'trips', TRIP_ID), {
         baseCurrency: 'USD',
+        planVersion: 3,
         updatedAt: serverTimestamp(),
       }))
     })
@@ -533,6 +539,7 @@ describe('TripSplit Firestore security rules', () => {
       batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 3 })
       batch.update(doc(memberDb, 'trips', TRIP_ID), {
         route: ['Jaipur', 'Ajmer', 'Jodhpur', 'Udaipur'],
+        planVersion: 1,
         updatedAt: serverTimestamp(),
       })
       await assertSucceeds(batch.commit())
@@ -549,6 +556,7 @@ describe('TripSplit Firestore security rules', () => {
       batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 1 })
       batch.update(doc(memberDb, 'trips', TRIP_ID), {
         route: ['Jaipur', 'Udaipur'],
+        planVersion: 1,
         updatedAt: serverTimestamp(),
       })
       await assertSucceeds(batch.commit())
@@ -558,7 +566,10 @@ describe('TripSplit Firestore security rules', () => {
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
       const memberBatch = writeBatch(memberDb)
       memberBatch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { name: 'Member edit' })
-      memberBatch.update(doc(memberDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      memberBatch.update(doc(memberDb, 'trips', TRIP_ID), {
+        planVersion: 1,
+        updatedAt: serverTimestamp(),
+      })
       await assertSucceeds(memberBatch.commit())
 
       const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
@@ -586,6 +597,10 @@ describe('TripSplit Firestore security rules', () => {
       batch.set(doc(db, 'trips', TRIP_ID, 'expenses', 'exp-valid'), validExpensePayload('exp-valid', MEMBER_UID))
       batch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
       await assertSucceeds(batch.commit())
+      const tripAfterExpense = await getDoc(doc(db, 'trips', TRIP_ID))
+      if (tripAfterExpense.data()?.planVersion !== 0) {
+        throw new Error('An expense update must not advance the shared planning revision.')
+      }
     })
 
     it('rejects expense writes that omit the atomic trip version update', async () => {
@@ -1131,6 +1146,7 @@ describe('TripSplit Firestore security rules', () => {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
@@ -1169,6 +1185,7 @@ describe('TripSplit Firestore security rules', () => {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
@@ -1412,6 +1429,7 @@ describe('TripSplit Firestore security rules', () => {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
@@ -1526,6 +1544,7 @@ describe('TripSplit Firestore security rules', () => {
         status: 'active',
         itineraryStatus: 'draft',
         memberCount: 1,
+        planVersion: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })

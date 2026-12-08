@@ -374,6 +374,7 @@ service cloud.firestore {
           'status',
           'itineraryStatus',
           'memberCount',
+          'planVersion',
           'createdAt',
           'updatedAt'
         ])
@@ -393,6 +394,8 @@ service cloud.firestore {
         && request.resource.data.status == 'active'
         && request.resource.data.itineraryStatus == 'draft'
         && request.resource.data.memberCount == 1
+        && request.resource.data.planVersion is int
+        && request.resource.data.planVersion == 0
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp
         && getAfter(memberPath(tripId, request.auth.uid)).data.userId == request.auth.uid
@@ -409,8 +412,10 @@ service cloud.firestore {
         && resource.data.status == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'origin', 'destination', 'startDate', 'endDate',
-          'description', 'cover', 'route', 'updatedAt'
+          'description', 'cover', 'route', 'planVersion', 'updatedAt'
         ])
+        && request.resource.data.planVersion is int
+        && request.resource.data.planVersion == resource.data.get('planVersion', 0) + 1
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.origin is string
@@ -658,7 +663,12 @@ service cloud.firestore {
           && (!('stayDuration' in request.resource.data) || request.resource.data.stayDuration is string)
           && (!('notes' in request.resource.data) || request.resource.data.notes is string)
           && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
-          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time
+          && (
+            isTripAdminAfterCreate(tripId)
+            || getAfter(tripPath(tripId)).data.planVersion
+              == get(tripPath(tripId)).data.get('planVersion', 0) + 1
+          );
 
         allow update: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
@@ -673,11 +683,15 @@ service cloud.firestore {
           && (!('stayDuration' in request.resource.data) || request.resource.data.stayDuration is string)
           && (!('notes' in request.resource.data) || request.resource.data.notes is string)
           && (!('modeToNext' in request.resource.data) || request.resource.data.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk'])
-          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time
+          && getAfter(tripPath(tripId)).data.planVersion
+            == get(tripPath(tripId)).data.get('planVersion', 0) + 1;
 
         allow delete: if isTripMember(tripId)
           && get(tripPath(tripId)).data.status == 'active'
-          && getAfter(tripPath(tripId)).data.updatedAt == request.time;
+          && getAfter(tripPath(tripId)).data.updatedAt == request.time
+          && getAfter(tripPath(tripId)).data.planVersion
+            == get(tripPath(tripId)).data.get('planVersion', 0) + 1;
       }
 
       match /expenses/{expenseId} {

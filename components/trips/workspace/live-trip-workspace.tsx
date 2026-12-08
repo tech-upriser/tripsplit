@@ -90,6 +90,7 @@ interface LiveTripRecord {
   status: 'active' | 'closed'
   inviteCode: string
   memberCount: number
+  planVersion: number
   updatedAt: string
 }
 
@@ -208,6 +209,7 @@ export function LiveTripWorkspace({
           status: data.status === 'closed' ? 'closed' : 'active',
           inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : '',
           memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
+          planVersion: typeof data.planVersion === 'number' && Number.isSafeInteger(data.planVersion) ? data.planVersion : 0,
           updatedAt: asIsoDateTime(data.updatedAt) ?? '',
         })
         setError('')
@@ -404,7 +406,7 @@ export function LiveTripWorkspace({
   }
 
   function currentTripVersion() {
-    return trip?.updatedAt ? String(new Date(trip.updatedAt).getTime()) : ''
+    return trip ? String(trip.planVersion) : ''
   }
 
   async function runTripMutation(
