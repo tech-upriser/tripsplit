@@ -1,240 +1,273 @@
 # TripSplit
 
-**TripSplit** is a collaborative group trip planning and expense-sharing web application built with Next.js App Router, TypeScript, Tailwind CSS, Firebase Authentication, and Cloud Firestore.
+**Plan together. Track shared costs. Settle fairly.**
 
-Plan routes together, invite friends privately by `@TripSplitID` or WhatsApp, log shared expenses in integer minor units, calculate accurate running balances, and settle up in the fewest payments.
+TripSplit is a collaborative group-trip planner that brings multi-stop itinerary planning, member invitations, shared expense tracking, live balances, and end-of-trip settlement into one responsive application.
 
----
-
-## Main Features
-
-- **Authentication & Unique TripSplit IDs**: Email/password sign-up, sign-in, password reset, persistent Firebase sessions, and unique immutable public TripSplit IDs (such as `@shreya_4k8p`) stored separately from private account records.
-- **Privacy-First Friend Discovery**: Exact-ID lookup on `publicProfiles/{handle}` finds registered travellers without exposing email addresses or allowing user directory enumeration.
-- **In-App Trip Invitations & Notifications**: Trip Admins can send and cancel Firestore-backed invitations; recipients see a live pending badge on the notification bell and can **Accept** (atomically creating their membership and updating trip counters) or **Decline**.
-- **WhatsApp Invitations for Unregistered Friends**: When a friend is not on TripSplit yet, Admins can share a pre-filled WhatsApp invite (`https://wa.me/?text=...`) containing the trip's six-character join code and link. Signing up or logging in through that link automatically redeems the invite and opens the trip.
-- **Trip Creation Wizard**: Step-by-step creation of trip dates, base currency, stop-by-stop route itinerary, travel modes, and cover imagery.
-- **Membership Lifecycle & Eligibility**: Active and former traveller tracking (`joined` / `left`), join/leave date eligibility windows for expenses, and Admin-only fixed-expense overrides.
-- **Real-Time Shared Expenses**: Equal and exact splitting using integer minor units (supporting 0-, 2-, and 3-decimal currencies without floating-point rounding drift).
-- **Balances, Settlements & Reporting**: Zero-sum balance reconciliation, simplified debt settlement plan, optimistic concurrency version guards against stale payment plans, settlement recording and voiding, and category/daily spending charts.
-- **Hardened Firestore Security Rules**: Role- and membership-based access control, strict public/private profile isolation, non-member isolation, closed-trip write locks, and atomic trip version enforcement.
+**Live application:** https://tripsplitttt.vercel.app  
+**Source repository:** https://github.com/tech-upriser/tripsplit
 
 ---
 
-## Technology Stack
+## Overview
 
-- **Framework**: Next.js 16 (App Router, Turbopack) + React 19
-- **Language**: TypeScript 5.7
-- **Styling & UI**: Tailwind CSS v4, shadcn/ui, Base UI, Lucide icons, Sonner toasts
-- **Backend & Persistence**: Firebase Authentication & Cloud Firestore
-- **Testing**: Vitest (financial, membership & social invitation unit tests) + `@firebase/rules-unit-testing` with Firebase Firestore Emulator
-- **Deployment**: Vercel
+Group trips rarely follow a simple point-to-point route. People may join after the trip has started, leave early, participate in only some activities, or pay for shared costs on behalf of everyone. TripSplit models those real-world cases rather than treating every expense as an automatic equal split across the entire group.
+
+The application uses Firebase Authentication and Cloud Firestore for persistent, multi-user data. Financial calculations are implemented as deterministic TypeScript domain logic; they do not depend on an LLM.
+
+## Core capabilities
+
+| Area | What TripSplit supports |
+| --- | --- |
+| Trip planning | Create trips with dates, origin, destination, currency, and a multi-stop route |
+| Shared itinerary | Add, edit, remove, and reorder stops; record arrival/departure details, stay duration, notes, and travel mode |
+| Collaboration | Live Firestore updates for trip details, members, itinerary, expenses, and settlements |
+| Invitations | Invite registered travellers by exact @TripSplitID lookup, or share a six-character invite code/link through WhatsApp |
+| Join after sign-up | A new traveller can open an invite link, create an account, and continue through automatic invite redemption |
+| Membership lifecycle | Record joined/left status and timestamps; former members retain read-only access to trip history |
+| Expense splitting | Equal splits and exact per-person amounts, with integer minor-unit arithmetic |
+| Eligibility windows | Exclude expenses before a member joins or at/after they leave; allow Admin-approved fixed-cost overrides |
+| Balances | Show paid amounts, consumed shares, settlements, and each member’s net position |
+| Settlement | Generate a deterministic, simplified payment plan; record and void payments |
+| Trip report | Show total spend, category breakdown, day-wise trend, paid-versus-share comparison, and suggested transfers |
+| Access control | Firestore rules enforce authentication, membership, roles, privacy boundaries, and atomic writes |
+
+## How the important workflows work
+
+### Create and plan a trip
+
+1. Sign in or create an account.
+2. Create a trip with its name, dates, base currency, origin, destination, and route.
+3. Add intermediate stops and choose a travel mode for each leg.
+4. Review the trip and create it.
+5. Open the trip workspace to collaborate with other travellers.
+
+Active joined members can edit the shared trip details and itinerary while the trip is open. The base currency is fixed after creation so existing expense and settlement records remain consistent. The Admin controls invitation management and trip close/reopen actions.
+
+### Invite and join travellers
+
+- **Registered traveller:** The Admin searches for an exact @TripSplitID and sends an in-app invitation. The recipient can accept or decline from the notification area.
+- **New or unregistered traveller:** Share the trip’s six-character code or WhatsApp join link. The recipient signs up or logs in, then the app resumes the pending invite and attempts to join the trip.
+- Joining creates a member record with a server timestamp. A user who has already joined cannot join the same trip a second time.
+
+### Late joiners and early leavers
+
+Each membership has a join timestamp and, when applicable, a leave timestamp. Expense eligibility uses the expense’s incurred-at timestamp:
+
+- The join boundary is inclusive: an expense incurred at or after the join time may include that member.
+- The leave boundary is exclusive: an expense incurred at or after the leave time does not automatically include that member.
+- Pending invitees are not eligible participants.
+- The Trip Admin can explicitly include a former or not-yet-joined traveller in a fixed expense, such as a hotel booking or prepaid ticket, using the Admin override in the expense form.
+
+Leaving a trip does not delete the member or their historical expenses. The member becomes a former traveller, retains read-only access, and remains part of the historical ledger so earlier payments and shares are still reflected in balances and settlement calculations.
+
+### Expense calculations and settlement
+
+TripSplit stores amounts as integer minor units (for example, paise for INR) to avoid floating-point money errors. Equal splits distribute any remainder one minor unit at a time, and exact splits must add up to the original expense amount.
+
+For each valid expense, the payer receives credit for the amount paid and each selected participant receives their assigned share. A person paying and participating is credited for the payment and debited for their own share; they are not charged to themselves.
+
+The balance engine reconciles payments and shares into a zero-sum net balance. The settlement engine then matches debtors to creditors and produces a deterministic, low-transaction payment plan. Recorded settlements reduce outstanding balances; voiding a settlement restores the previous position. A settlement suggestion is revalidated against the latest ledger before it is recorded.
+
+### Close a trip
+
+The Admin can close a trip from the **Report** tab. Closing locks further trip and expense edits while preserving the historical ledger and report. The Admin can reopen the trip when appropriate.
+
+**Current scope limitations:** Permanent trip deletion and Admin ownership transfer are not implemented. Firestore trip deletion is explicitly denied. An Admin therefore cannot leave their own trip until an ownership-transfer workflow exists; use **Close trip** to finish the trip instead.
 
 ---
 
-## Architecture Overview
+## Technology stack
 
-```
-app/                        # Next.js App Router pages, layouts, loading & error boundaries
-├── page.tsx                # Public landing page
-├── home/                   # Authenticated home dashboard (+ ?join=CODE auto-redemption)
-├── trips/                  # Journeys list, /trips/new wizard, /trips/[tripId] workspace
-├── activity/               # Cross-trip activity feed
-├── profile/                # User profile (@TripSplitID, copy ID, edit display name)
-├── error.tsx               # Route error boundary
-├── global-error.tsx        # Root error boundary
-└── not-found.tsx           # 404 page
+| Layer | Technologies |
+| --- | --- |
+| Application | Next.js 16 App Router, React 19 |
+| Language | TypeScript 5.7 |
+| Styling | Tailwind CSS v4, shadcn/ui components, Lucide icons |
+| Authentication | Firebase Authentication (email/password) |
+| Database and live sync | Cloud Firestore |
+| Unit and domain tests | Vitest |
+| Security-rule tests | Firebase Emulator Suite and @firebase/rules-unit-testing |
+| Hosting | Vercel |
 
-components/                 # Modular UI components
-├── app-shell/              # Responsive sidebar, sticky header, notifications bell, profile menu
-├── auth/                   # Auth modal dialog (with optional @TripSplitID) & session provider
-├── dashboard/              # Live trips, join-trip dialog, balances summary
-├── landing/                # Marketing landing sections
-├── profile/                # Profile identity card, copy ID, display-name editor & sign-out
-├── trips/new/              # Multi-step trip creation wizard
-└── trips/workspace/        # Live Firestore workspace (Overview, Itinerary, Expenses, Balances, Report, People)
+## Architecture
 
+The codebase separates UI, Firebase data access, and deterministic trip/finance domain logic.
+
+~~~text
+app/
+  home/                    Home dashboard and invite-link entry
+  trips/                   Trips list, creation wizard, trip workspace
+  activity/                Activity feed
+  profile/                 Account profile and TripSplit ID
+components/
+  app-shell/               Responsive navigation and application shell
+  auth/                    Sign-up, sign-in, and auth state
+  dashboard/               Dashboard and join-trip dialog
+  trips/new/               Trip creation steps and review
+  trips/workspace/         Overview, Itinerary, Expenses, Balances, Report, People
 lib/
-├── auth/                   # Firebase Auth service & invite intent persistence
-├── data/                   # Firestore repositories (trip-service, invitation-service, expense-repository, member-service, user-profile-repository)
-├── firebase/               # Firebase client initialization & env validation
-├── trips/                  # Pure domain engines (expenses, balances, settlements, report, membership, user-id, whatsapp)
-├── types/                  # Shared TypeScript domain contracts
-└── validation/             # Form & invite code validators
+  auth/                    Authentication and pending invite intent
+  data/                    Firestore repositories and services
+  firebase/                Firebase client configuration
+  trips/                   Membership, expense, balance, settlement, and report logic
+  types/                   Shared TypeScript contracts
+  validation/              Input validation
+tests/
+  *.test.ts                Unit and property-based tests
+  rules/                   Firestore security-rule emulator tests
+firestore.rules             Firestore authorization rules
+firestore.indexes.json      Firestore index configuration
+firebase.json               Firebase and emulator configuration
+.env.example                Required client environment variables
+~~~
 
-tests/                      # Vitest automated unit & property-based test suites
-└── rules/                  # Firebase Emulator Firestore security rules tests
-```
+## Data model and privacy
 
----
+| Collection | Purpose |
+| --- | --- |
+| users | Private account profile, readable only by its owner |
+| publicProfiles | Minimal public identity index for exact TripSplit ID lookup; no email address |
+| handleClaims | Reserves unique handles and prevents duplicate TripSplit IDs |
+| trips | Trip details, route summary, status, currency, and membership counters |
+| trips/{tripId}/members | Per-trip role, membership status, join/leave timestamps, and display identity |
+| trips/{tripId}/stops | Ordered route stops and stop-level itinerary data |
+| trips/{tripId}/expenses | Expense records and participant split amounts |
+| trips/{tripId}/settlements | Recorded or voided member-to-member payments |
+| tripInvitations | Private in-app invitations |
+| inviteCodes | Active six-character codes used by share links |
 
-## Privacy & Firestore Data Model
+Firestore rules deny collection enumeration for the public identity indexes, keep private user documents owner-only, restrict trip reads/writes to trip participants, and validate sensitive membership and financial changes. Do not add service-account credentials or private secrets to the repository.
 
-| Collection | Visibility | Purpose & Privacy Rules |
-| --- | --- | --- |
-| `users/{uid}` | Owner only (`request.auth.uid == uid`) | Private account document containing `email`, `displayName`, `photoURL`, immutable `handle`, and `tripSplitId`. Never readable by other users. |
-| `publicProfiles/{handle}` | Signed-in exact `get` only (`list: false`) | Public friend-discovery index keyed by lowercase `handle`. Contains **only** `uid`, `handle`, `tripSplitId`, `displayName`, `photoURL`, and timestamps — email fields and reserved handles are forbidden by `firestore.rules`. |
-| `handleClaims/{handle}` | Exact `get` only (`list: false`) | Zero-PII handle reservation index (`{ claimed: true, createdAt }`) enabling pre-signup availability checks without exposing user profile fields or allowing enumeration. |
-| `tripInvitations/{tripId}_{recipientUid}` | Recipient & Trip Admin only | Deterministic invitation records (`pending`, `accepted`, `declined`, `cancelled`). Prevents duplicate pending invites and stores no email addresses. |
-| `trips/{tripId}` & `trips/{tripId}/members/{uid}` | Trip participants (`joined`/`left`) | New trips and memberships store `name` and `tripSplitId` only — `firestore.rules` blocks writing `email`, `createdByEmail`, or `plannedInviteEmails` to newly created documents. Legacy documents remain readable and updatable without breaking existing trips. |
-| `inviteCodes/{CODE}` | Signed-in exact `get` only (`list: false`) | Active 6-character codes used by WhatsApp and link-based trip invitations. |
-
-### Safe Legacy Email Cleanup (Optional Manual Migration)
-
-Existing trips and member records created prior to the privacy-first update may still contain legacy `createdByEmail`, `plannedInviteEmails`, or `members/{uid}.email` fields. The UI never renders those fields, and `firestore.rules` preserves read/update compatibility for older trips without running any automatic destructive migration.
-
-If an operator later wants to scrub legacy email fields from older Firestore documents after taking a backup:
-1. Export a Firestore backup (`gcloud firestore export ...`).
-2. Run a one-off Firebase Admin SDK script targeting `trips` and `trips/{tripId}/members` using `FieldValue.delete()` on `createdByEmail`, `plannedInviteEmails`, and `email` (never touching `users/{uid}`).
-3. Backfill `handleClaims/{handle}` from existing `publicProfiles/{handle}` documents if any accounts predate `handleClaims` (accounts also self-backfill automatically on their next login).
-
-### Firestore Indexes
-
-The live queries on `tripInvitations` use equality filters only (`recipientUid == uid && status == 'pending'` and `tripId == tripId && status == 'pending'`) with client-side timestamp sorting, so no manual composite indexes are required to start using in-app invitations immediately. `firestore.indexes.json` is kept in sync for deployment via `firebase deploy --only firestore:rules,firestore:indexes`.
-
----
-
-## Local Installation & Setup
+## Getting started
 
 ### Prerequisites
-- **Node.js** 20.19+ or 22 LTS (CI uses Node 22)
-- **pnpm** 12.9.1 (declared in `package.json` `packageManager`, enabled via `corepack enable`)
-- **Java 21** (or Java 17+, required only for running the local Firebase Firestore Emulator)
-- **Firebase CLI** (`npm install -g firebase-tools`) for emulator testing and deploying rules
+
+- Node.js 20.19 or newer (CI uses Node.js 22)
+- pnpm 12.26.0 (the version declared in package.json)
+- Java 21 for running Firestore Emulator tests
+- Firebase CLI for deploying Firebase rules/indexes and running emulators
 
 ### 1. Install dependencies
 
-```bash
-pnpm install
-```
+~~~bash
+corepack enable
+pnpm install --frozen-lockfile
+~~~
 
-### 2. Configure environment variables
+### 2. Configure Firebase
 
-Copy `.env.example` to `.env.local` and fill in your Firebase Web App credentials from the Firebase Console (**Project Settings → Your apps → Web app**):
+Copy the example file:
 
-```bash
+~~~bash
 cp .env.example .env.local
-```
+~~~
 
-Required variables:
+Add the Firebase **Web App** configuration values from Firebase Console → Project settings → Your apps → Web app.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `NEXT_PUBLIC_FIREBASE_API_KEY` | Yes | Firebase Web API key |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Yes | Firebase Auth domain (`<project>.firebaseapp.com`) |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Yes | Firebase project ID |
-| `NEXT_PUBLIC_FIREBASE_APP_ID` | Yes | Firebase Web App ID |
-| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | Optional | Firebase Storage bucket |
-| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Optional | Firebase Cloud Messaging sender ID |
+| NEXT_PUBLIC_FIREBASE_API_KEY | Yes | Firebase Web API key |
+| NEXT_PUBLIC_FIREBASE_APP_ID | Yes | Firebase Web App ID |
+| NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN | Yes | Firebase Authentication domain |
+| NEXT_PUBLIC_FIREBASE_PROJECT_ID | Yes | Firebase project ID |
+| NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID | No | Firebase messaging sender ID |
+| NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET | No | Firebase Storage bucket |
 
-> **Security note:** Never commit `.env.local` or service account keys. All `NEXT_PUBLIC_FIREBASE_*` keys are scoped browser client identifiers; data security is enforced strictly by `firestore.rules`.
+Enable **Authentication → Email/Password** and create a **Cloud Firestore** database in the Firebase project.
 
-### 3. Enable Firebase products
+### 3. Deploy Firestore rules and indexes
 
-In the Firebase Console for your project:
-1. Enable **Authentication → Email/Password** sign-in provider.
-2. Create a **Cloud Firestore** database.
-3. Deploy security rules and indexes:
+For a configured Firebase project:
 
-```bash
-firebase deploy --only firestore:rules,firestore:indexes
-```
+~~~bash
+firebase deploy --only firestore:rules,firestore:indexes --project <firebase-project-id>
+~~~
 
----
+The production Vercel domain must also be listed under Firebase Authentication → Settings → Authorized domains.
 
-## Running the Development Server
+### 4. Run locally
 
-```bash
+~~~bash
 pnpm dev
-```
+~~~
 
-Open [http://localhost:3000](http://localhost:3000).
+Open http://localhost:3000.
 
----
+## Verification and tests
 
-## Live Trip Editing & Shared Itinerary
+Run the same categories of checks used by the GitHub Actions workflow:
 
-The Trip Admin can update the trip name, route endpoints, travel dates, and optional trip notes while the trip is active. The trip's base currency is fixed at creation so existing expenses and settlements remain consistent.
-
-The shared **Itinerary** tab supports adding, editing, removing, and reordering intermediate stops. Each stop can store arrival/departure times, stay duration, notes, and the travel mode to the next stop. Route changes are written to Firestore together with the trip revision, so other active or former participants can see the saved route while only the Admin can change it.
-
-The Admin can close a trip from **Report** after travel is complete and reopen it when necessary. Closing locks trip details, itinerary changes, and new expense changes; reopening restores the active editing flow. Firestore security rules enforce the Admin role, active-trip requirement, and atomic trip revision update independently of the UI. Stale edits are rejected and must be reviewed against the latest trip state before retrying.
-
-Manual Milestone 1 checks (use two signed-in browser profiles connected to the Firestore Emulator):
-
-1. Create a trip as User A and join it as User B. Open the same trip in both sessions.
-2. As User A, edit the trip name/dates and save. Verify User B sees the updated values without recreating the trip.
-3. Add an intermediate stop, edit its arrival/departure, stay duration, notes, and travel mode, then reorder and remove a stop. Verify the same ordered route appears for User B after refresh.
-4. As User B, confirm the itinerary and trip settings are read-only. Attempt a direct Firestore write in the emulator rules tests and confirm it is denied.
-5. Open the details dialog or a stop editor in one session, save a change from the other session, then submit the stale form. Confirm the stale write is rejected instead of overwriting the newer revision.
-6. Close the trip as User A. Confirm trip details and itinerary editing are locked and members cannot update trip settings or stops. Reopen it as the Admin and verify editing is available again.
-7. Attempt to change the base currency after creation and confirm it remains locked.
-
----
-
-## Running Tests & Checks
-
-### Unit tests (offline, no Firebase required)
-
-Covers expenses, balances, settlements, membership eligibility, reporting, TripSplit public IDs, WhatsApp invite links, and invite intent survival:
-
-```bash
+~~~bash
+# Unit, domain, and property-based tests
 pnpm test
-```
 
-Watch mode during development:
-
-```bash
-pnpm test:watch
-```
-
-### TypeScript type checking
-
-```bash
+# TypeScript
 pnpm exec tsc --noEmit
-```
 
-### Firestore security rules tests (Firebase Emulator)
-
-Requires **Java 17+** and the **Firebase CLI**. All rules tests run strictly against the local emulator and never connect to production Firebase:
-
-```bash
+# Firestore rules against the local emulator
 pnpm test:rules
-```
 
-To start the interactive local Firebase Emulator Suite (Auth + Firestore + Emulator UI on port `4000`):
+# Production build
+pnpm build
+~~~
 
-```bash
-firebase emulators:start --only auth,firestore
-```
+The Firestore rules suite runs against the emulator; it does not deploy or modify production rules.
+
+The test suites cover expense parsing/splitting, membership eligibility, balances and reconciliation, settlement minimisation and payment history, trip reporting, invitation helpers, and Firestore authorization rules.
+
+## Deployment
+
+The repository is connected to Vercel. Pushes to the main branch trigger the production deployment and GitHub Actions checks.
+
+Before enabling a submission/evaluation environment:
+
+1. Configure all required NEXT_PUBLIC_FIREBASE_* variables in Vercel for the Production environment.
+2. Confirm Firebase Email/Password authentication is enabled.
+3. Deploy the current Firestore rules and indexes to the intended Firebase project.
+4. Add the production Vercel domain to Firebase Authentication authorized domains.
+5. Open the live site in a private browser session and verify sign-up, sign-in, trip creation, invitations, joining, expenses, balances, and report generation.
+6. Keep the public deployment available for the evaluation period.
+
+## Evaluator walkthrough
+
+A short, repeatable demonstration can use two or more separate browser profiles:
+
+1. User A signs up and creates a trip with at least four stops and different travel modes between legs.
+2. User A shares the trip link with User B. User B opens the link, creates an account or signs in, and completes the join flow.
+3. Both users open the same trip and confirm that itinerary changes are reflected in the other session.
+4. User A records a Day 1 expense shared by the original travellers.
+5. User B joins on Day 3. Record a new expense and confirm User B is included in the Day 3 expense but not automatically included in the Day 1 expense.
+6. User B leaves the trip. Record another expense after the leave timestamp and confirm User B is not automatically included.
+7. As Admin, demonstrate an explicit fixed-cost override for a prepaid item when appropriate.
+8. Open **Balances** and **Report**. Show total trip spend, each member’s paid-versus-share position, the category and daily charts, and the simplified settlement plan.
+9. Record a suggested payment, verify balances update, then demonstrate voiding the payment if time permits.
+10. Close the trip as Admin and show that the final report is retained and further expense editing is locked.
+
+## Repository and submission checklist
+
+- [ ] Public deployment URL opens without authentication or runtime errors.
+- [ ] Evaluators can create a test account and complete the main flow.
+- [ ] Firestore rules and indexes are deployed to the production Firebase project.
+- [ ] GitHub Actions is green on the latest main commit.
+- [ ] Vercel production deployment is Ready.
+- [ ] .env.example is present and contains names only, no secrets.
+- [ ] README setup, features, late-joiner rules, settlement approach, and extra features are documented.
+- [ ] Add current application screenshots under docs/screenshots/ and embed them in this README before final hand-in.
+- [ ] Optional: record a two-minute demonstration covering multi-stop planning, a late joiner, expenses, and settlement.
+
+## Screenshots
+
+The repository currently contains destination and marketing imagery, but not a set of captured application screenshots. For the final submission, add screenshots of:
+
+- Landing page and responsive home dashboard
+- Trip workspace with its multi-stop itinerary
+- People tab showing invitations and membership status
+- Expense form showing participant selection and an Admin fixed-cost override
+- Final report showing charts and settlement transfers
+
+Store them in docs/screenshots/ and embed them here before submission.
 
 ---
 
-## Production Build & Vercel Deployment
-
-### Local production build check
-
-```bash
-NODE_ENV=production pnpm build
-pnpm start
-```
-
-### Deploying to Vercel
-
-1. Import the GitHub repository in Vercel.
-2. Set the build command to `pnpm build` (or default Next.js preset).
-3. Add all `NEXT_PUBLIC_FIREBASE_*` environment variables in **Vercel Project Settings → Environment Variables** for Production and Preview environments.
-4. Deploy `firestore.rules` and `firestore.indexes.json` to your Firebase project before opening traffic.
-5. Add your Vercel deployment domain to **Firebase Console → Authentication → Settings → Authorized domains**.
-
----
-
-## Manual End-to-End Multi-Account Verification Checklist
-
-Use two or three separate browser profiles/incognito sessions connected to your Firebase test project or local Auth/Firestore emulators:
-
-1. **TripSplit ID & Profile (User A + User B)**: Sign up User A (optional custom `@TripSplitID`) and User B (auto-generated `@TripSplitID`) → open `/profile` on each → confirm avatar, display name, `@TripSplitID`, **Copy TripSplit ID**, and **Edit profile** work and that private email addresses do not appear in shared menus or traveller lists.
-2. **In-App Friend Discovery & Invitation (User A → User B)**: User A creates a trip → opens **People** tab → searches User B's exact `@TripSplitID` → clicks **Invite to trip** → confirms User B appears in **Pending invitations** and duplicate invites are prevented.
-3. **Notification Bell Accept & Decline (User B)**: Confirm User B sees the pending count badge on the header bell → opens notifications → clicks **Accept** → verify User B joins the trip atomically, lands in `/trips/{tripId}`, appears in Travellers for both accounts, and the pending invitation disappears. Repeat on a second trip and click **Decline** → verify User B is NOT added to the trip and `memberCount` stays unchanged.
-4. **WhatsApp Invite for Unregistered Friend (User A → User C)**: In **People** tab, search a non-existent `@TripSplitID` → verify the friendly not-found prompt and **Share trip invitation on WhatsApp** button open `https://wa.me/?text=...` with the trip name, code, and `/home?join=CODE` link → open that join link in an incognito window as unregistered User C → sign up → verify User C is automatically joined to the trip and redirected to `/trips/{tripId}`.
-5. **Real-Time Expenses & Eligibility**: User A adds an equal-split expense → User B sees it live → User B adds an exact-split expense → verify join/leave eligibility windows, Admin-only participant overrides, and **Leave trip** read-only preservation.
-6. **Balances, Settlements & Reload Recovery**: Record a settlement → undo it → test stale-tab conflict detection → reload every workspace tab (`?tab=expenses`, `?tab=balances`, `?tab=people`) and verify zero horizontal overflow on 375px mobile viewports.
+Built for collaborative trips where the route changes, the group changes, and the numbers still need to add up.
