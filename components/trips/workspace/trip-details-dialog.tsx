@@ -23,10 +23,12 @@ export function TripDetailsDialog({
   trip,
   onSave,
   currencyLocked = false,
+  saving = false,
 }: {
   trip: CreateTripInput
-  onSave: (trip: CreateTripInput) => void
+  onSave: (trip: CreateTripInput) => void | Promise<void>
   currencyLocked?: boolean
+  saving?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(trip.name)
@@ -50,7 +52,7 @@ export function TripDetailsDialog({
     setError('')
   }, [open, trip])
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (name.trim().length < 2) {
       setError('Trip name must contain at least two characters.')
@@ -71,7 +73,7 @@ export function TripDetailsDialog({
       stops[stops.length - 1] = { ...stops[stops.length - 1], name: destination.trim() }
     }
 
-    onSave({
+    await onSave({
       ...trip,
       name: name.trim(),
       origin: origin.trim(),
@@ -140,7 +142,7 @@ export function TripDetailsDialog({
                 <option key={currency.code} value={currency.code}>{currency.code} · {currency.label}</option>
               ))}
             </select>
-            {currencyLocked && <p className="mt-1.5 text-xs text-muted-foreground">Currency is locked after expenses have been recorded.</p>}
+            {currencyLocked && <p className="mt-1.5 text-xs text-muted-foreground">Trip currency is fixed after the trip is created.</p>}
           </div>
 
           <div>
@@ -150,8 +152,8 @@ export function TripDetailsDialog({
 
           {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit">Save trip details</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save trip details'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
