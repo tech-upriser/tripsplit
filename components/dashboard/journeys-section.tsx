@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 import Link from 'next/link'
 import { useState } from 'react'
 
@@ -107,7 +107,7 @@ export function JourneyCard({ trip }: { trip: TripCardView }) {
       className="group flex h-full gap-4 rounded-3xl border border-border bg-card p-3 shadow-soft transition-shadow outline-none hover:shadow-lift focus-visible:ring-3 focus-visible:ring-ring/40 sm:flex-col sm:gap-0 sm:p-0"
     >
       <div className="relative size-24 shrink-0 overflow-hidden rounded-2xl sm:aspect-[4/3] sm:size-auto sm:w-full sm:rounded-b-none sm:rounded-t-3xl">
-        <Image
+        <TripCoverImage
           src={trip.cover.src}
           alt={trip.cover.alt}
           fill

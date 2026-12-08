@@ -9,7 +9,7 @@ import {
   Pencil,
   Users,
 } from 'lucide-react'
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 
 import { MemberAvatar } from '@/components/shared/member-avatar'
 import { Button } from '@/components/ui/button'
@@ -61,7 +61,7 @@ export function TripReview({
       <article className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
         {draft.cover && (
           <div className="relative h-44 sm:h-52">
-            <Image
+            <TripCoverImage
               src={draft.cover.src}
               alt={draft.cover.alt}
               fill

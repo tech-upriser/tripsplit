@@ -1,5 +1,5 @@
 import { ArrowUpRight, CalendarDays, Users } from 'lucide-react'
-import Image from 'next/image'
+import { TripCoverImage } from '@/components/shared/trip-cover-image'
 import Link from 'next/link'
 
 import { RouteLine } from '@/components/dashboard/route-line'
@@ -37,7 +37,7 @@ export function FeaturedJourney({
   return (
     <section aria-labelledby={headingId}>
       <article className="group relative isolate flex min-h-[32rem] flex-col justify-end overflow-hidden rounded-[2rem] bg-forest text-ivory shadow-lift sm:min-h-[30rem]">
-        <Image
+        <TripCoverImage
           src={trip.cover.src}
           alt={trip.cover.alt}
           fill
