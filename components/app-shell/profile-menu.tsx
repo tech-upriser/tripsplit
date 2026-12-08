@@ -1,6 +1,6 @@
 'use client'
 
-import { CircleUserRound, Globe, LogIn, LogOut } from 'lucide-react'
+import { CircleUserRound, LogIn, LogOut } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -71,13 +71,6 @@ export function ProfileMenu({
           >
             <CircleUserRound className="size-4 text-muted-foreground" aria-hidden="true" />
             Profile &amp; account
-          </Link>
-          <Link
-            href="/"
-            className="flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-muted"
-          >
-            <Globe className="size-4 text-muted-foreground" aria-hidden="true" />
-            Visit public site
           </Link>
           {authUser ? (
             <button
