@@ -153,7 +153,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Live Trip Editing & Shared Itinerary
 
-The Trip Admin can update the trip name, route endpoints, travel dates, description, and cover settings while the trip is active. The trip's base currency is fixed at creation so existing expenses and settlements remain consistent.
+The Trip Admin can update the trip name, route endpoints, travel dates, and optional trip notes while the trip is active. The trip's base currency is fixed at creation so existing expenses and settlements remain consistent.
 
 The shared **Itinerary** tab supports adding, editing, removing, and reordering intermediate stops. Each stop can store arrival/departure times, stay duration, notes, and the travel mode to the next stop. Route changes are written to Firestore together with the trip revision, so other active or former participants can see the saved route while only the Admin can change it.
 
