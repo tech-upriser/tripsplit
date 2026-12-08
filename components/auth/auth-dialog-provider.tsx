@@ -55,7 +55,16 @@ export function AuthDialogProvider({ children }: { children: React.ReactNode }) 
 
       const preferredHandle = takePreferredTripSplitId()
       const recentSignup = consumeRecentSignup()
-      void syncUserProfile(user, preferredHandle)
+      const syncWithRetry = async () => {
+        try {
+          return await syncUserProfile(user, preferredHandle)
+        } catch (firstError) {
+          console.warn('TripSplit profile sync failed, retrying once.', firstError)
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          return syncUserProfile(user, preferredHandle)
+        }
+      }
+      void syncWithRetry()
         .then((profile) => {
           if (!active) return
           setUserProfile(profile)
@@ -81,7 +90,12 @@ export function AuthDialogProvider({ children }: { children: React.ReactNode }) 
         })
         .catch((error: unknown) => {
           console.error('TripSplit could not sync the signed-in user profile.', error)
-          toast.error('You are signed in, though your profile details could not be synced just now.')
+          const code = (error as { code?: string } | null)?.code
+          toast.error(
+            code === 'permission-denied'
+              ? 'Signed in, but the database rejected the profile update. The Firestore security rules may need to be published.'
+              : 'You are signed in, though your profile details could not be synced just now.',
+          )
         })
     })
     return () => {

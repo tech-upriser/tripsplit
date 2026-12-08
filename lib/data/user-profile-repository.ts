@@ -163,7 +163,8 @@ export async function checkTripSplitIdAvailability(rawId: string): Promise<TripS
       tripSplitId,
       message: `${tripSplitId} is available.`,
     }
-  } catch {
+  } catch (error) {
+    console.warn('TripSplit ID availability check failed.', error)
     return {
       available: false,
       status: 'unverified',
