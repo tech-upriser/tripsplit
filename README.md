@@ -57,7 +57,7 @@ Each membership has a join timestamp and, when applicable, a leave timestamp. Ex
 - The join boundary is inclusive: an expense incurred at or after the join time may include that member.
 - The leave boundary is exclusive: an expense incurred at or after the leave time does not automatically include that member.
 - Pending invitees are not eligible participants.
-- The Trip Admin can explicitly include a former or not-yet-joined traveller in a fixed expense, such as a hotel booking or prepaid ticket, using the Admin override in the expense form.
+- The Trip Admin can explicitly include a former member in a fixed expense, such as a prepaid booking, using the Admin override. A person invited only through a public join link must first join the trip before they can be selected for an expense.
 
 Leaving a trip does not delete the member or their historical expenses. The member becomes a former traveller, retains read-only access, and remains part of the historical ledger so earlier payments and shares are still reflected in balances and settlement calculations.
 
@@ -67,7 +67,7 @@ TripSplit stores amounts as integer minor units (for example, paise for INR) to 
 
 For each valid expense, the payer receives credit for the amount paid and each selected participant receives their assigned share. A person paying and participating is credited for the payment and debited for their own share; they are not charged to themselves.
 
-The balance engine reconciles payments and shares into a zero-sum net balance. The settlement engine then matches debtors to creditors and produces a deterministic, low-transaction payment plan. Recorded settlements reduce outstanding balances; voiding a settlement restores the previous position. A settlement suggestion is revalidated against the latest ledger before it is recorded.
+The balance engine reconciles payments and shares into a zero-sum net balance. For up to 14 members with non-zero balances, the settlement engine uses exact zero-sum subset partitioning to find a globally minimum number of transfers. For larger groups it uses a deterministic greedy fallback that still clears every balance but does not guarantee the global minimum. Recorded settlements reduce outstanding balances; voiding a settlement restores the previous position. A settlement suggestion is revalidated against the latest ledger before it is recorded. Editing an expense also checks the version originally loaded, preventing a stale form from silently overwriting another traveller's newer edit. Expense entry records both local date and time so membership eligibility is evaluated against the actual incurred-at timestamp.
 
 ### Close a trip
 
