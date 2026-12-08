@@ -80,6 +80,24 @@ async function seedBaseFixtures() {
       updatedAt: createdAt,
     })
 
+    await setDoc(doc(db, 'trips', TRIP_ID, 'stops', 'stop-jaipur'), {
+      id: 'stop-jaipur',
+      name: 'Jaipur',
+      order: 0,
+      modeToNext: 'car',
+    })
+    await setDoc(doc(db, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), {
+      id: 'stop-jodhpur',
+      name: 'Jodhpur',
+      order: 1,
+      modeToNext: 'bus',
+    })
+    await setDoc(doc(db, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), {
+      id: 'stop-udaipur',
+      name: 'Udaipur',
+      order: 2,
+    })
+
     await setDoc(doc(db, 'inviteCodes', INVITE_CODE), {
       tripId: TRIP_ID,
       createdBy: ADMIN_UID,
@@ -194,6 +212,18 @@ async function seedBaseFixtures() {
       memberCount: 2,
       createdAt,
       updatedAt: createdAt,
+    })
+
+    await setDoc(doc(db, 'trips', CLOSED_TRIP_ID, 'stops', 'stop-mumbai'), {
+      id: 'stop-mumbai',
+      name: 'Mumbai',
+      order: 0,
+      modeToNext: 'car',
+    })
+    await setDoc(doc(db, 'trips', CLOSED_TRIP_ID, 'stops', 'stop-goa'), {
+      id: 'stop-goa',
+      name: 'Goa',
+      order: 1,
     })
 
     await setDoc(doc(db, 'inviteCodes', CLOSED_INVITE_CODE), {
@@ -377,6 +407,114 @@ describe('TripSplit Firestore security rules', () => {
       setBatch.set(doc(db, 'trips', TRIP_ID, 'settlements', 'set-pending'), validSettlementPayload('set-pending', PENDING_UID))
       setBatch.update(doc(db, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
       await assertFails(setBatch.commit())
+    })
+  })
+
+  describe('Trip settings and shared itinerary', () => {
+    it('allows admins to update active trip details but blocks members and currency changes', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      await assertSucceeds(updateDoc(doc(adminDb, 'trips', TRIP_ID), {
+        name: 'Rajasthan Roadtrip Updated',
+        origin: 'Delhi',
+        destination: 'Jaisalmer',
+        startDate: '2026-12-02',
+        endDate: '2026-12-08',
+        description: 'Updated group plan',
+        route: ['Delhi', 'Ajmer', 'Jaisalmer'],
+        updatedAt: serverTimestamp(),
+      }))
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(updateDoc(doc(memberDb, 'trips', TRIP_ID), {
+        name: 'Unauthorized trip edit',
+        updatedAt: serverTimestamp(),
+      }))
+      await assertFails(updateDoc(doc(adminDb, 'trips', TRIP_ID), {
+        baseCurrency: 'USD',
+        updatedAt: serverTimestamp(),
+      }))
+    })
+
+    it('allows only the Admin to close and reopen a trip', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const tripRef = doc(adminDb, 'trips', TRIP_ID)
+      await assertSucceeds(updateDoc(tripRef, {
+        status: 'closed',
+        closedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }))
+      await assertSucceeds(updateDoc(tripRef, {
+        status: 'active',
+        closedAt: null,
+        updatedAt: serverTimestamp(),
+      }))
+
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      await assertFails(updateDoc(doc(memberDb, 'trips', TRIP_ID), {
+        status: 'closed',
+        closedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }))
+    })
+
+    it('rejects trip detail edits after the trip has been closed', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      await assertFails(updateDoc(doc(adminDb, 'trips', CLOSED_TRIP_ID), {
+        name: 'A closed trip should not be editable',
+        updatedAt: serverTimestamp(),
+      }))
+    })
+
+    it('allows the Admin to add and reorder a stop with an atomic route update', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const batch = writeBatch(adminDb)
+      batch.set(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-ajmer'), {
+        id: 'stop-ajmer',
+        name: 'Ajmer',
+        order: 1,
+        modeToNext: 'train',
+      })
+      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { order: 2 })
+      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 3 })
+      batch.update(doc(adminDb, 'trips', TRIP_ID), {
+        route: ['Jaipur', 'Ajmer', 'Jodhpur', 'Udaipur'],
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(batch.commit())
+    })
+
+    it('allows Admin stop edits and removals only when the trip version is updated atomically', async () => {
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      const batch = writeBatch(adminDb)
+      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jaipur'), {
+        modeToNext: 'train',
+        notes: 'Take the morning train',
+      })
+      batch.delete(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'))
+      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 1 })
+      batch.update(doc(adminDb, 'trips', TRIP_ID), {
+        route: ['Jaipur', 'Udaipur'],
+        updatedAt: serverTimestamp(),
+      })
+      await assertSucceeds(batch.commit())
+    })
+
+    it('blocks members, unpaired stop writes, and closed-trip itinerary changes', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const memberBatch = writeBatch(memberDb)
+      memberBatch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { name: 'Member edit' })
+      memberBatch.update(doc(memberDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(memberBatch.commit())
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
+      await assertFails(updateDoc(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), {
+        notes: 'Missing matching trip version bump',
+      }))
+
+      const closedBatch = writeBatch(adminDb)
+      closedBatch.update(doc(adminDb, 'trips', CLOSED_TRIP_ID, 'stops', 'stop-goa'), { notes: 'Closed trip edit' })
+      closedBatch.update(doc(adminDb, 'trips', CLOSED_TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(closedBatch.commit())
     })
   })
 

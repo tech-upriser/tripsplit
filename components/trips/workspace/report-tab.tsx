@@ -38,7 +38,7 @@ export function ReportTab({
   report: TripReport
   members: TripWorkspaceMember[]
   closed: boolean
-  onSetClosed?: (closed: boolean) => void
+  onSetClosed?: (closed: boolean) => void | Promise<void>
   onSelectTab: (tab: TripWorkspaceTab) => void
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -63,7 +63,7 @@ export function ReportTab({
           </p>
         </div>
         {onSetClosed && (closed ? (
-          <Button variant="outline" size="touch" data-testid="reopen-trip-button" onClick={() => onSetClosed(false)}>
+          <Button variant="outline" size="touch" data-testid="reopen-trip-button" onClick={() => { void onSetClosed(false) }}>
             <LockOpen data-icon="inline-start" aria-hidden="true" /> Reopen trip
           </Button>
         ) : (
@@ -151,8 +151,8 @@ export function ReportTab({
             <Button
               type="button"
               data-testid="close-trip-confirm-button"
-              onClick={() => {
-                onSetClosed?.(true)
+              onClick={async () => {
+                await onSetClosed?.(true)
                 setConfirmOpen(false)
               }}
             >

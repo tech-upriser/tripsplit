@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocsFromServer,
   increment,
   runTransaction,
   serverTimestamp,
@@ -31,10 +32,17 @@ export type EnsureInviteCodeResult =
   | { ok: true; code: string }
   | { ok: false; code: 'not-configured' | 'not-admin' | 'permission-denied' | 'unknown'; message: string }
 
+export type TripMutationResult =
+  | { ok: true }
+  | { ok: false; code: 'not-configured' | 'not-admin' | 'not-member' | 'not-found' | 'closed' | 'conflict' | 'invalid' | 'permission-denied' | 'unknown'; message: string }
+
 export interface TripService {
   joinByInviteCode(code: string): Promise<JoinTripResult>
   createTrip(input: CreateTripInput, creator: DashboardUser): Promise<CreateTripResult>
   ensureInviteCode(tripId: string): Promise<EnsureInviteCodeResult>
+  updateTripDetails(tripId: string, input: CreateTripInput, expectedVersion: string): Promise<TripMutationResult>
+  saveItinerary(tripId: string, stops: CreateTripInput['stops'], expectedVersion: string): Promise<TripMutationResult>
+  setTripClosed(tripId: string, closed: boolean): Promise<TripMutationResult>
 }
 
 function firebaseErrorCode(error: unknown) {
@@ -53,6 +61,36 @@ function createInviteCode() {
 
 function normalizeCode(value: string) {
   return value.trim().replace(/[\s-]/g, '').toUpperCase()
+}
+
+function toStopDocument(stop: CreateTripInput['stops'][number], order: number) {
+  const data: Record<string, unknown> = { id: stop.id, name: stop.name.trim(), order }
+  if (stop.arrivalAt) data.arrivalAt = stop.arrivalAt
+  if (stop.departureAt) data.departureAt = stop.departureAt
+  if (stop.stayDuration) data.stayDuration = stop.stayDuration
+  if (stop.notes) data.notes = stop.notes
+  if (stop.modeToNext) data.modeToNext = stop.modeToNext
+  return data
+}
+
+function mapTripMutationError(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message : ''
+  const code = typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code: unknown }).code)
+    : ''
+  const known: Record<string, { code: 'not-admin' | 'not-member' | 'not-found' | 'closed' | 'conflict' | 'invalid'; message: string }> = {
+    TRIP_NOT_FOUND: { code: 'not-found', message: 'This trip no longer exists.' },
+    TRIP_NOT_MEMBER: { code: 'not-member', message: 'Only active trip members can change this trip.' },
+    TRIP_NOT_ADMIN: { code: 'not-admin', message: 'Only the Trip Admin can change trip details or the itinerary.' },
+    TRIP_CLOSED: { code: 'closed', message: 'This trip is closed. Reopen it before making changes.' },
+    TRIP_CONFLICT: { code: 'conflict', message: 'Someone else changed this trip. Refresh and review the latest version before saving again.' },
+    STOP_ENDPOINT: { code: 'invalid', message: 'The starting point and final destination cannot be removed or reordered.' },
+    STOP_INVALID: { code: 'invalid', message: 'The itinerary needs a start, a destination, unique stop IDs and non-empty stop names.' },
+    TRIP_CURRENCY_LOCKED: { code: 'invalid', message: 'Trip currency is fixed once the trip is created.' },
+  }
+  if (known[message]) return { ok: false as const, ...known[message] }
+  if (code === 'permission-denied') return { ok: false as const, code: 'permission-denied' as const, message: 'Firestore denied this change. Refresh and check your Admin permissions.' }
+  return { ok: false as const, code: 'unknown' as const, message: error instanceof Error ? error.message : fallback }
 }
 
 const tripServiceImplementation: TripService = {
@@ -383,6 +421,165 @@ const tripServiceImplementation: TripService = {
       }
     }
   },
+  async updateTripDetails(tripId, input, expectedVersion) {
+    const user = getFirebaseAuth()?.currentUser
+    const db = getFirestoreDb()
+    if (!user || !db) return { ok: false, code: 'not-configured', message: 'Sign in before editing this trip.' }
+
+    const ordered = [...input.stops].sort((a, b) => a.order - b.order)
+    if (
+      ordered.length < 2 ||
+      ordered.some((stop, index) =>
+        !stop.id.trim() ||
+        !stop.name.trim() ||
+        !Number.isInteger(stop.order) ||
+        stop.order !== index ||
+        (stop.arrivalAt && stop.departureAt && stop.departureAt < stop.arrivalAt)
+      ) ||
+      new Set(ordered.map((stop) => stop.id)).size !== ordered.length ||
+      ordered[0]?.name.trim() !== input.origin.trim() ||
+      ordered[ordered.length - 1]?.name.trim() !== input.destination.trim() ||
+      input.name.trim().length < 2 ||
+      !input.startDate ||
+      !input.endDate ||
+      input.endDate < input.startDate
+    ) {
+      return { ok: false, code: 'invalid', message: 'Check the trip name, dates and route endpoints before saving.' }
+    }
+
+    try {
+      await runTransaction(db, async (transaction) => {
+        const tripRef = doc(db, 'trips', tripId)
+        const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
+        const [tripSnap, memberSnap] = await Promise.all([
+          transaction.get(tripRef),
+          transaction.get(memberRef),
+        ])
+        if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
+        if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
+        if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
+
+        const current = tripSnap.data()
+        if (current.status !== 'active') throw new Error('TRIP_CLOSED')
+        const revision = current.updatedAt
+        if (!revision || typeof revision.toMillis !== 'function' || String(revision.toMillis()) !== expectedVersion) {
+          throw new Error('TRIP_CONFLICT')
+        }
+        if (input.baseCurrency.trim().toUpperCase() !== current.baseCurrency) throw new Error('TRIP_CURRENCY_LOCKED')
+
+        transaction.set(
+          doc(db, 'trips', tripId, 'stops', ordered[0]!.id),
+          toStopDocument(ordered[0]!, 0),
+        )
+        transaction.set(
+          doc(db, 'trips', tripId, 'stops', ordered[ordered.length - 1]!.id),
+          toStopDocument(ordered[ordered.length - 1]!, ordered.length - 1),
+        )
+        transaction.update(tripRef, {
+          name: input.name.trim(),
+          origin: input.origin.trim(),
+          destination: input.destination.trim(),
+          startDate: input.startDate,
+          endDate: input.endDate,
+          baseCurrency: current.baseCurrency,
+          description: input.description?.trim() ?? '',
+          cover: input.cover ?? current.cover ?? null,
+          route: ordered.map((stop) => stop.name.trim()),
+          updatedAt: serverTimestamp(),
+        })
+      })
+      return { ok: true }
+    } catch (error) {
+      return mapTripMutationError(error, 'Trip details could not be saved.')
+    }
+  },
+
+  async saveItinerary(tripId, stops, expectedVersion) {
+    const user = getFirebaseAuth()?.currentUser
+    const db = getFirestoreDb()
+    if (!user || !db) return { ok: false, code: 'not-configured', message: 'Sign in before editing the itinerary.' }
+    const ordered = [...stops].sort((a, b) => a.order - b.order)
+    const ids = ordered.map((stop) => stop.id)
+    if (
+      ordered.length < 2 ||
+      ordered.some((stop) => !stop.id.trim() || !stop.name.trim() || !Number.isFinite(stop.order) || stop.order < 0 ||
+        (stop.arrivalAt && stop.departureAt && stop.departureAt < stop.arrivalAt)) ||
+      new Set(ids).size !== ids.length
+    ) {
+      return { ok: false, code: 'invalid', message: 'Check the stop names, order and arrival/departure times.' }
+    }
+    try {
+      const stopsCollection = collection(db, 'trips', tripId, 'stops')
+      const currentStops = await getDocsFromServer(stopsCollection)
+      const currentStopIds = currentStops.docs.map((item) => item.id)
+      const currentStopRefs = currentStopIds.map((id) => doc(db, 'trips', tripId, 'stops', id))
+      await runTransaction(db, async (transaction) => {
+        const tripRef = doc(db, 'trips', tripId)
+        const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
+        const [tripSnap, memberSnap, ...stopSnaps] = await Promise.all([
+          transaction.get(tripRef),
+          transaction.get(memberRef),
+          ...currentStopRefs.map((ref) => transaction.get(ref)),
+        ])
+        if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
+        if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
+        if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
+        const trip = tripSnap.data()
+        if (trip.status !== 'active') throw new Error('TRIP_CLOSED')
+        const revision = trip.updatedAt
+        if (!revision || typeof revision.toMillis !== 'function' || revision.toMillis().toString() !== expectedVersion) {
+          throw new Error('TRIP_CONFLICT')
+        }
+        if (stopSnaps.some((snapshot) => !snapshot.exists())) throw new Error('TRIP_CONFLICT')
+        const desiredIds = new Set(ids)
+        for (let index = 0; index < currentStopRefs.length; index++) {
+          if (!desiredIds.has(currentStopIds[index]!)) transaction.delete(currentStopRefs[index]!)
+        }
+        for (let index = 0; index < ordered.length; index++) {
+          transaction.set(
+            doc(db, 'trips', tripId, 'stops', ordered[index]!.id),
+            toStopDocument(ordered[index]!, index),
+          )
+        }
+        transaction.update(tripRef, {
+          origin: ordered[0]!.name.trim(),
+          destination: ordered[ordered.length - 1]!.name.trim(),
+          route: ordered.map((stop) => stop.name.trim()),
+          updatedAt: serverTimestamp(),
+        })
+      })
+      return { ok: true }
+    } catch (error) {
+      return mapTripMutationError(error, 'The itinerary could not be saved.')
+    }
+  },
+
+  async setTripClosed(tripId, closed) {
+    const user = getFirebaseAuth()?.currentUser
+    const db = getFirestoreDb()
+    if (!user || !db) return { ok: false, code: 'not-configured', message: 'Sign in before changing trip status.' }
+    try {
+      await runTransaction(db, async (transaction) => {
+        const tripRef = doc(db, 'trips', tripId)
+        const memberRef = doc(db, 'trips', tripId, 'members', user.uid)
+        const [tripSnap, memberSnap] = await Promise.all([transaction.get(tripRef), transaction.get(memberRef)])
+        if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
+        if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
+        if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
+        const trip = tripSnap.data()
+        if ((trip.status === 'closed') === closed) return
+        transaction.update(tripRef, {
+          status: closed ? 'closed' : 'active',
+          closedAt: closed ? serverTimestamp() : null,
+          updatedAt: serverTimestamp(),
+        })
+      })
+      return { ok: true }
+    } catch (error) {
+      return mapTripMutationError(error, 'Trip status could not be changed.')
+    }
+  },
+
 }
 
 export const tripService: TripService = tripServiceImplementation

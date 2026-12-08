@@ -32,6 +32,8 @@ import { BalancesTab } from '@/components/trips/workspace/balances-tab'
 import { ExpensesTab } from '@/components/trips/workspace/expenses-tab'
 import { PeopleTab } from '@/components/trips/workspace/people-tab'
 import { ReportTab } from '@/components/trips/workspace/report-tab'
+import { ItineraryTab } from '@/components/trips/workspace/itinerary-tab'
+import { TripDetailsDialog } from '@/components/trips/workspace/trip-details-dialog'
 import type { TripWorkspaceTab } from '@/components/trips/workspace/trip-workspace-shell'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
@@ -61,7 +63,7 @@ import { buildTripInviteLink, buildWhatsAppShareUrl } from '@/lib/trips/whatsapp
 import type { TripExpense } from '@/lib/types/expense'
 import type { TripInvitation } from '@/lib/types/invitation'
 import type { SuggestedTransfer, TripSettlement } from '@/lib/types/settlement'
-import type { TripWorkspaceMember } from '@/lib/types/trip'
+import type { CreateTripInput, TripWorkspaceMember } from '@/lib/types/trip'
 import { cn } from '@/lib/utils'
 
 interface LiveTripStop {
@@ -88,6 +90,7 @@ interface LiveTripRecord {
   status: 'active' | 'closed'
   inviteCode: string
   memberCount: number
+  updatedAt: string
 }
 
 const WORKSPACE_TABS: {
@@ -154,6 +157,7 @@ export function LiveTripWorkspace({
   const [subError, setSubError] = useState('')
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [tripMutationBusy, setTripMutationBusy] = useState(false)
 
   useEffect(() => {
     setActiveTab(isWorkspaceTab(initialTab) ? initialTab : 'overview')
@@ -204,6 +208,7 @@ export function LiveTripWorkspace({
           status: data.status === 'closed' ? 'closed' : 'active',
           inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : '',
           memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
+          updatedAt: asIsoDateTime(data.updatedAt) ?? '',
         })
         setError('')
         setLoading(false)
@@ -347,6 +352,16 @@ export function LiveTripWorkspace({
     }
   }, [tripId, trip?.inviteCode, currentMember?.role, currentMember?.status])
 
+  const liveTripInput = useMemo<CreateTripInput | null>(() => {
+    if (!trip) return null
+    return {
+      name: trip.name, origin: trip.origin, destination: trip.destination,
+      startDate: trip.startDate, endDate: trip.endDate, baseCurrency: trip.baseCurrency,
+      description: trip.description, cover: trip.cover,
+      stops: stops.map((stop) => ({ ...stop })), inviteEmails: [],
+    }
+  }, [trip, stops])
+
   const report = useMemo(() => {
     if (!trip) return null
     return buildTripReport({
@@ -386,6 +401,59 @@ export function LiveTripWorkspace({
     } catch {
       toast.error('Could not copy the link. Share the six-character code instead.')
     }
+  }
+
+  function currentTripVersion() {
+    return trip?.updatedAt ? String(new Date(trip.updatedAt).getTime()) : ''
+  }
+
+  async function runTripMutation(
+    action: () => Promise<{ ok: true } | { ok: false; message: string }>,
+    successMessage: string,
+  ) {
+    if (tripMutationBusy) return
+    setTripMutationBusy(true)
+    try {
+      const result = await action()
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      toast.success(successMessage)
+    } catch (mutationError) {
+      toast.error(mutationError instanceof Error ? mutationError.message : 'This change could not be saved.')
+    } finally {
+      setTripMutationBusy(false)
+    }
+  }
+
+  async function handleSaveLiveTrip(input: CreateTripInput, expectedVersion: string) {
+    setTripMutationBusy(true)
+    try {
+      const result = await tripService.updateTripDetails(tripId, input, expectedVersion)
+      if (!result.ok) throw new Error(result.message)
+      toast.success('Trip details saved.')
+    } finally {
+      setTripMutationBusy(false)
+    }
+  }
+
+  async function handleSaveLiveItinerary(nextTrip: CreateTripInput, expectedVersion: string) {
+    setTripMutationBusy(true)
+    try {
+      const result = await tripService.saveItinerary(tripId, nextTrip.stops, expectedVersion)
+      if (!result.ok) throw new Error(result.message)
+      toast.success('Itinerary updated.')
+    } finally {
+      setTripMutationBusy(false)
+    }
+  }
+
+  async function handleSetLiveTripClosed(closed: boolean) {
+    await runTripMutation(
+      () => tripService.setTripClosed(tripId, closed),
+      closed ? 'Trip closed. Historical data remains available.' : 'Trip reopened.',
+    )
   }
 
   async function handleSaveExpense(expense: TripExpense) {
@@ -511,6 +579,11 @@ export function LiveTripWorkspace({
           <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
         </Link>
 
+        {isAdmin && trip.status === 'active' && liveTripInput && (
+          <div className="flex justify-end">
+            <TripDetailsDialog trip={liveTripInput} version={currentTripVersion()} onSave={handleSaveLiveTrip} currencyLocked={true} saving={tripMutationBusy} />
+          </div>
+        )}
         <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-lift">
           <div className="relative h-64 sm:h-[22rem]">
             <Image src={cover.src} alt={cover.alt} fill priority sizes="(min-width: 1024px) 1100px, 100vw" className="object-cover" />
@@ -704,52 +777,15 @@ export function LiveTripWorkspace({
           </div>
         )}
 
-        {activeTab === 'itinerary' && (
-          <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
-            <p className="eyebrow text-coral-ink">Your route</p>
-            <h2 className="mt-1 font-serif text-2xl font-semibold text-primary sm:text-3xl">The journey, stop by stop</h2>
-            {stops.length > 0 ? (
-              <ol className="mt-6 space-y-0">
-                {stops.map((stop, index) => {
-                  const mode = stop.modeToNext ? TRAVEL_MODES[stop.modeToNext] : undefined
-                  const ModeIcon = mode?.icon
-                  return (
-                    <li key={stop.id} className="relative flex gap-4 pb-6 last:pb-0">
-                      <div className="flex w-8 shrink-0 flex-col items-center">
-                        <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-primary">{index + 1}</span>
-                        {index < stops.length - 1 && <span className="mt-1 w-px flex-1 bg-border" />}
-                      </div>
-                      <div className="min-w-0 flex-1 pb-2">
-                        <p className="font-serif text-xl font-semibold text-primary">{stop.name}</p>
-                        {(stop.arrivalAt || stop.departureAt || stop.stayDuration) && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {[
-                              stop.arrivalAt ? `Arrives ${stop.arrivalAt.replace('T', ' ')}` : '',
-                              stop.departureAt ? `Departs ${stop.departureAt.replace('T', ' ')}` : '',
-                              stop.stayDuration ? `Stay: ${stop.stayDuration}` : '',
-                            ].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
-                        {stop.notes && <p className="mt-1 text-sm text-muted-foreground">{stop.notes}</p>}
-                        {mode && ModeIcon && index < stops.length - 1 && (
-                          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-secondary/60 px-3 py-1.5 text-xs font-medium text-secondary-foreground">
-                            <ModeIcon className="size-3.5" aria-hidden="true" /> {mode.label} to next stop
-                          </p>
-                        )}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            ) : (
-              <div className="mt-6 rounded-2xl border border-dashed border-border px-5 py-10 text-center">
-                <p className="font-serif text-xl font-semibold text-primary">No stops added yet</p>
-                <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-                  This journey goes from {trip.origin} to {trip.destination}.
-                </p>
-              </div>
-            )}
-          </section>
+        {activeTab === 'itinerary' && liveTripInput && (
+          <ItineraryTab
+            trip={liveTripInput}
+            version={currentTripVersion()}
+            onSaveTrip={handleSaveLiveItinerary}
+            readOnly={readOnly || trip.status === 'closed'}
+            canEdit={isAdmin}
+            saving={tripMutationBusy}
+          />
         )}
 
         {activeTab === 'expenses' && (
@@ -787,6 +823,7 @@ export function LiveTripWorkspace({
             report={report}
             members={members}
             closed={trip.status === 'closed'}
+            onSetClosed={isAdmin ? handleSetLiveTripClosed : undefined}
             onSelectTab={changeTab}
           />
         )}

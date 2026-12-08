@@ -39,6 +39,10 @@ function StopEditor({
   isLast,
   canMoveUp,
   canMoveDown,
+  readOnly,
+  canEdit,
+  saving,
+  version,
   onSave,
   onMove,
   onRemove,
@@ -49,7 +53,11 @@ function StopEditor({
   isLast: boolean
   canMoveUp: boolean
   canMoveDown: boolean
-  onSave: (patch: Partial<TripStop>) => void
+  readOnly: boolean
+  canEdit: boolean
+  saving: boolean
+  version: string
+  onSave: (patch: Partial<TripStop>, expectedVersion: string) => void | Promise<void>
   onMove: (direction: -1 | 1) => void
   onRemove: () => void
 }) {
@@ -61,8 +69,21 @@ function StopEditor({
   const [stayDuration, setStayDuration] = useState(stop.stayDuration ?? '')
   const [modeToNext, setModeToNext] = useState<TravelMode>(stop.modeToNext ?? 'car')
   const [error, setError] = useState('')
+  const [editingVersion, setEditingVersion] = useState(version)
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  function beginEditing() {
+    setName(stop.name)
+    setNotes(stop.notes ?? '')
+    setArrivalAt(toDateTimeLocal(stop.arrivalAt))
+    setDepartureAt(toDateTimeLocal(stop.departureAt))
+    setStayDuration(stop.stayDuration ?? '')
+    setModeToNext(stop.modeToNext ?? 'car')
+    setEditingVersion(version)
+    setError('')
+    setEditing(true)
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!name.trim()) {
       setError('Add a name for this stop.')
@@ -72,16 +93,20 @@ function StopEditor({
       setError('Departure cannot be earlier than arrival.')
       return
     }
-    onSave({
-      name: name.trim(),
-      notes: notes.trim() || undefined,
-      arrivalAt: arrivalAt || undefined,
-      departureAt: departureAt || undefined,
-      stayDuration: stayDuration.trim() || undefined,
-      modeToNext: isLast ? undefined : modeToNext,
-    })
     setError('')
-    setEditing(false)
+    try {
+      await onSave({
+        name: name.trim(),
+        notes: notes.trim() || undefined,
+        arrivalAt: arrivalAt || undefined,
+        departureAt: departureAt || undefined,
+        stayDuration: stayDuration.trim() || undefined,
+        modeToNext: isLast ? undefined : modeToNext,
+      }, editingVersion)
+      setEditing(false)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'The stop could not be saved. Refresh and try again.')
+    }
   }
 
   return (
@@ -116,11 +141,11 @@ function StopEditor({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button type="button" size="icon-sm" variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit ${stop.name}`}>
+                <Button type="button" size="icon-sm" variant="ghost" disabled={readOnly || !canEdit || saving} onClick={beginEditing} aria-label={`Edit ${stop.name}`}>
                   <Pencil aria-hidden="true" />
                 </Button>
                 {!isFirst && !isLast && (
-                  <Button type="button" size="icon-sm" variant="ghost" onClick={onRemove} aria-label={`Remove ${stop.name}`}>
+                  <Button type="button" size="icon-sm" variant="ghost" disabled={readOnly || !canEdit || saving} onClick={onRemove} aria-label={`Remove ${stop.name}`}>
                     <Trash2 aria-hidden="true" />
                   </Button>
                 )}
@@ -129,10 +154,10 @@ function StopEditor({
             {!isFirst && !isLast && (
               <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
                 <span className="mr-auto text-xs text-muted-foreground">Reorder stop</span>
-                <Button type="button" size="icon-sm" variant="outline" disabled={!canMoveUp} onClick={() => onMove(-1)} aria-label={`Move ${stop.name} up`}>
+                <Button type="button" size="icon-sm" variant="outline" disabled={readOnly || !canEdit || saving || !canMoveUp} onClick={() => onMove(-1)} aria-label={`Move ${stop.name} up`}>
                   <ArrowUp aria-hidden="true" />
                 </Button>
-                <Button type="button" size="icon-sm" variant="outline" disabled={!canMoveDown} onClick={() => onMove(1)} aria-label={`Move ${stop.name} down`}>
+                <Button type="button" size="icon-sm" variant="outline" disabled={readOnly || !canEdit || saving || !canMoveDown} onClick={() => onMove(1)} aria-label={`Move ${stop.name} down`}>
                   <ArrowDown aria-hidden="true" />
                 </Button>
               </div>
@@ -174,8 +199,8 @@ function StopEditor({
             </div>
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-              <Button type="submit">Save stop</Button>
+              <Button type="button" variant="outline" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save stop'}</Button>
             </div>
           </form>
         )}
@@ -186,40 +211,48 @@ function StopEditor({
 
 export function ItineraryTab({
   trip,
+  version = '',
   onSaveTrip,
+  readOnly = false,
+  canEdit = true,
+  saving = false,
 }: {
   trip: CreateTripInput
-  onSaveTrip: (trip: CreateTripInput) => void
+  version?: string
+  onSaveTrip: (trip: CreateTripInput, expectedVersion: string) => void | Promise<void>
+  readOnly?: boolean
+  canEdit?: boolean
+  saving?: boolean
 }) {
   const [newStopName, setNewStopName] = useState('')
   const [newStopError, setNewStopError] = useState('')
   const stops = [...trip.stops].sort((a, b) => a.order - b.order)
 
-  function updateStop(stopId: string, patch: Partial<TripStop>) {
+  async function updateStop(stopId: string, patch: Partial<TripStop>, expectedVersion: string) {
     const nextStops = stops.map((stop) => stop.id === stopId ? { ...stop, ...patch } : stop)
-    onSaveTrip({
+    await onSaveTrip({
       ...trip,
       origin: nextStops[0]?.name ?? trip.origin,
       destination: nextStops[nextStops.length - 1]?.name ?? trip.destination,
       stops: nextStops.map((stop, order) => ({ ...stop, order })),
-    })
+    }, expectedVersion)
   }
 
-  function moveStop(index: number, direction: -1 | 1) {
+  async function moveStop(index: number, direction: -1 | 1) {
     const target = index + direction
     if (index <= 0 || index >= stops.length - 1 || target <= 0 || target >= stops.length - 1) return
     const nextStops = [...stops]
     ;[nextStops[index], nextStops[target]] = [nextStops[target], nextStops[index]]
-    onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
+    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
   }
 
-  function removeStop(index: number) {
+  async function removeStop(index: number) {
     if (index <= 0 || index >= stops.length - 1) return
     const nextStops = stops.filter((_, stopIndex) => stopIndex !== index)
-    onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
+    await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
   }
 
-  function addStop(event: FormEvent<HTMLFormElement>) {
+  async function addStop(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = newStopName.trim()
     if (!name) {
@@ -234,13 +267,19 @@ export function ItineraryTab({
       order: nextStops.length - 1,
       modeToNext: previous?.modeToNext ?? 'car',
     })
-    onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) })
-    setNewStopName('')
-    setNewStopError('')
+    try {
+      await onSaveTrip({ ...trip, stops: nextStops.map((stop, order) => ({ ...stop, order })) }, version)
+      setNewStopName('')
+      setNewStopError('')
+    } catch (error) {
+      setNewStopError(error instanceof Error ? error.message : 'The stop could not be added.')
+    }
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+      {!canEdit && !readOnly && <p className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Only the Trip Admin can edit the shared itinerary.</p>}
+      {readOnly && <p className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">This trip is read-only. Reopen it to change the itinerary.</p>}
       <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-soft sm:p-7">
         <div className="mb-6">
           <p className="eyebrow text-coral-ink">The journey</p>
@@ -260,9 +299,13 @@ export function ItineraryTab({
               isLast={index === stops.length - 1}
               canMoveUp={index > 1}
               canMoveDown={index < stops.length - 2}
-              onSave={(patch) => updateStop(stop.id, patch)}
-              onMove={(direction) => moveStop(index, direction)}
-              onRemove={() => removeStop(index)}
+              readOnly={readOnly}
+              canEdit={canEdit}
+              saving={saving}
+              version={version}
+              onSave={(patch, expectedVersion) => updateStop(stop.id, patch, expectedVersion)}
+              onMove={(direction) => { void moveStop(index, direction).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The route could not be reordered.')) }}
+              onRemove={() => { void removeStop(index).catch((error) => setNewStopError(error instanceof Error ? error.message : 'The stop could not be removed.')) }}
             />
           ))}
         </ol>
@@ -274,7 +317,7 @@ export function ItineraryTab({
           </div>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <Input className={inputClass} value={newStopName} onChange={(event) => setNewStopName(event.target.value)} placeholder="Where should you go next?" aria-label="New stop name" />
-            <Button type="submit" className="shrink-0">Add stop</Button>
+            <Button type="submit" className="shrink-0" disabled={readOnly || !canEdit || saving}>{saving ? 'Saving…' : 'Add stop'}</Button>
           </div>
           {newStopError && <p role="alert" className="mt-2 text-xs text-destructive">{newStopError}</p>}
         </form>
