@@ -19,18 +19,70 @@ The application uses Firebase Authentication and Cloud Firestore for persistent,
 
 | Area | What TripSplit supports |
 | --- | --- |
-| Trip planning | Create trips with dates, origin, destination, currency, and a multi-stop route |
-| Shared itinerary | Add, edit, remove, and reorder stops; record arrival/departure details, stay duration, notes, and travel mode |
+| Trip planning | Create trips with dates, origin, destination, base currency, and a multi-stop route |
+| Shared itinerary | Add, edit, remove, and reorder stops; record arrival/departure details, stay duration, notes, and a different travel mode for each leg |
+| Home dashboard | Highlight an in-progress journey, show upcoming and recent trips, and provide quick create/join actions |
+| Trips overview | Browse all journeys and filter by upcoming, in-progress, and past status |
 | Collaboration | Live Firestore updates for trip details, members, itinerary, expenses, and settlements |
-| Invitations | Invite registered travellers by exact @TripSplitID lookup, or share a six-character invite code/link through WhatsApp |
+| Invitations | Find registered travellers by exact @TripSplitID, send in-app invitations, or share a six-character invite code/link through WhatsApp |
 | Join after sign-up | A new traveller can open an invite link, create an account, and continue through automatic invite redemption |
+| Notifications and activity | See trip invitations and recent membership, expense, and trip activity |
 | Membership lifecycle | Record joined/left status and timestamps; former members retain read-only access to trip history |
-| Expense splitting | Equal splits and exact per-person amounts, with integer minor-unit arithmetic |
-| Eligibility windows | Exclude expenses before a member joins or at/after they leave; allow Admin-approved fixed-cost overrides |
+| Expense splitting | Record title, amount, category, payer, date/time, participants, equal splits, and exact per-person amounts using integer minor-unit arithmetic |
+| Eligibility windows | Exclude expenses before a member joins or at/after they leave; allow Admin-approved fixed-cost overrides for existing members |
 | Balances | Show paid amounts, consumed shares, settlements, and each member’s net position |
-| Settlement | Generate a deterministic, simplified payment plan; record and void payments |
+| Settlement tracking | Generate a deterministic payment plan; record or void payments and refresh outstanding balances |
 | Trip report | Show total spend, category breakdown, day-wise trend, paid-versus-share comparison, and suggested transfers |
+| Profile and identity | Maintain a traveller profile and unique TripSplit ID for finding registered users |
+| Trip lifecycle | Admins can close/reopen trips; members can leave while historical trip records remain available |
 | Access control | Firestore rules enforce authentication, membership, roles, privacy boundaries, and atomic writes |
+
+## Product screenshots
+
+A visual tour of the main TripSplit experience, from discovering the product and planning a route to inviting travellers and settling shared expenses.
+
+### Discover and plan
+
+<p align="center">
+  <img src="docs/screenshots/01-landing-page.png" alt="TripSplit landing page" width="49%" />
+  <img src="docs/screenshots/02-home-dashboard.png" alt="TripSplit home dashboard" width="49%" />
+</p>
+
+### Trips and collaboration
+
+<p align="center">
+  <img src="docs/screenshots/03-trips-overview.png" alt="Trips overview with journey status filters" width="49%" />
+  <img src="docs/screenshots/04-activity-feed.png" alt="Recent trip activity feed" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/05-create-trip-basics.png" alt="Three-step trip creation wizard" width="49%" />
+  <img src="docs/screenshots/06-join-trip.png" alt="Join a trip using an invite code or link" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/07-invite-travellers.png" alt="Invite registered travellers by TripSplit ID" width="49%" />
+  <img src="docs/screenshots/08-notifications.png" alt="Notifications and trip invitations" width="49%" />
+</p>
+
+### Expenses, balances and reporting
+
+<p align="center">
+  <img src="docs/screenshots/09-balances-settlement.png" alt="Live balances and suggested settlement" width="49%" />
+  <img src="docs/screenshots/10-trip-report.png" alt="Trip report with category and day-wise spending charts" width="49%" />
+</p>
+
+## Additional implemented features
+
+- A personalised home dashboard with an in-progress trip highlight and quick actions.
+- A journey gallery with upcoming, in-progress, and past filters.
+- An activity feed and notification panel for invitations and recent trip changes.
+- Registered-user discovery using unique TripSplit IDs, plus shareable WhatsApp invite links.
+- Payment recording and voiding, with balances recalculated from the financial ledger.
+- Admin-controlled trip closure and reopening while retaining the historical report.
+- Responsive layouts for desktop and mobile screens.
+
+> Screenshots are stored in `docs/screenshots/`. Upload the ten PNG files using the exact filenames above for this gallery to render on GitHub.
+
+---
 
 ## How the important workflows work
 
@@ -255,31 +307,6 @@ A short, repeatable demonstration can use two or more separate browser profiles:
 - [ ] README setup, features, late-joiner rules, settlement approach, and extra features are documented.
 - [ ] Add current application screenshots under docs/screenshots/ and embed them in this README before final hand-in.
 - [ ] Optional: record a two-minute demonstration covering multi-stop planning, a late joiner, expenses, and settlement.
-
-## Application screenshots
-
-The screenshots below document the main TripSplit experience, from discovery and trip creation through collaboration and expense settlement.
-
-### Landing page and dashboard
-
-![TripSplit landing page](docs/screenshots/01-landing-page.png)
-![Home dashboard](docs/screenshots/02-home-dashboard.png)
-
-### Trips and trip creation
-
-![Trips overview](docs/screenshots/03-trips-overview.png)
-![Create trip — basics](docs/screenshots/04-create-trip-basics.png)
-![Join a trip](docs/screenshots/05-join-trip.png)
-![Invite travellers](docs/screenshots/06-invite-travellers.png)
-
-### Collaboration and finances
-
-![Notifications and invitations](docs/screenshots/07-notifications.png)
-![Trip balances and settlement](docs/screenshots/08-balances.png)
-![Trip expense report](docs/screenshots/09-expense-report.png)
-![Activity feed](docs/screenshots/10-activity-feed.png)
-
-> Screenshot files are stored in `docs/screenshots/`. Keep these filenames in sync with the images committed to the repository.
 
 ---
 
