@@ -458,8 +458,8 @@ export function LiveTripWorkspace({
     )
   }
 
-  async function handleSaveExpense(expense: TripExpense) {
-    await saveTripExpense(tripId, expense)
+  async function handleSaveExpense(expense: TripExpense, expectedUpdatedAt?: string) {
+    await saveTripExpense(tripId, expense, expectedUpdatedAt)
     toast.success('Expense saved.')
   }
 
