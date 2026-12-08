@@ -19,7 +19,6 @@ import {
   createInitialTripDraft,
   insertStopAfter,
   moveIntermediateStop,
-  nextDraftId,
   removeStopAt,
   syncRouteEndpoints,
   toCreateTripInput,
@@ -125,20 +124,6 @@ export function CreateTripWizard({
     setDraft((prev) => ({
       ...prev,
       segments: prev.segments.map((seg) => (seg.id === segmentId ? { ...seg, mode } : seg)),
-    }))
-  }
-
-  const handleAddInvite = (email: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      invites: [...prev.invites, { id: nextDraftId('inv'), email, status: 'pending-invite' }],
-    }))
-  }
-
-  const handleRemoveInvite = (id: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      invites: prev.invites.filter((inv) => inv.id !== id),
     }))
   }
 
@@ -267,14 +252,7 @@ export function CreateTripWizard({
             )}
 
             {stage === 3 && (
-              <StepInvites
-                creator={activeCreator}
-                invites={draft.invites}
-                skipInvites={draft.skipInvites}
-                onAddInvite={handleAddInvite}
-                onRemoveInvite={handleRemoveInvite}
-                onToggleSkip={(skip) => setDraft((prev) => ({ ...prev, skipInvites: skip }))}
-              />
+              <StepInvites creator={activeCreator} />
             )}
 
             {stage === 'review' && (

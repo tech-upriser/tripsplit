@@ -81,7 +81,7 @@ function mapTripMutationError(error: unknown, fallback: string) {
   const known: Record<string, { code: 'not-admin' | 'not-member' | 'not-found' | 'closed' | 'conflict' | 'invalid'; message: string }> = {
     TRIP_NOT_FOUND: { code: 'not-found', message: 'This trip no longer exists.' },
     TRIP_NOT_MEMBER: { code: 'not-member', message: 'Only active trip members can change this trip.' },
-    TRIP_NOT_ADMIN: { code: 'not-admin', message: 'Only the Trip Admin can change trip details or the itinerary.' },
+    TRIP_NOT_ADMIN: { code: 'not-admin', message: 'Only the Trip Admin can close or reopen this trip.' },
     TRIP_CLOSED: { code: 'closed', message: 'This trip is closed. Reopen it before making changes.' },
     TRIP_CONFLICT: { code: 'conflict', message: 'Someone else changed this trip. Refresh and review the latest version before saving again.' },
     STOP_ENDPOINT: { code: 'invalid', message: 'The starting point and final destination cannot be removed or reordered.' },
@@ -462,7 +462,6 @@ const tripServiceImplementation: TripService = {
         ])
         if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
         if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
-        if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
 
         const current = tripSnap.data()
         if (current.status !== 'active') throw new Error('TRIP_CLOSED')
@@ -528,7 +527,6 @@ const tripServiceImplementation: TripService = {
         ])
         if (!tripSnap.exists()) throw new Error('TRIP_NOT_FOUND')
         if (!memberSnap.exists() || memberSnap.data().status !== 'joined') throw new Error('TRIP_NOT_MEMBER')
-        if (memberSnap.data().role !== 'admin') throw new Error('TRIP_NOT_ADMIN')
         const trip = tripSnap.data()
         if (trip.status !== 'active') throw new Error('TRIP_CLOSED')
         const revision = trip.updatedAt

@@ -6,6 +6,7 @@ import { useAuthDialog } from '@/components/auth/auth-dialog-provider'
 import type { AuthUser } from '@/lib/auth/auth-service'
 import type { CurrencyBalanceSummary } from '@/lib/dashboard/balances'
 import { APP_TIME_ZONE, toDateKey } from '@/lib/dashboard/dates'
+import { groupActivityByDay, type ActivityDayGroup, type ActivityItemView } from '@/lib/dashboard/activity'
 import { selectHomeJourneys, type HomeJourneysSelection } from '@/lib/dashboard/trips'
 import {
   subscribeToLiveDashboard,
@@ -27,6 +28,8 @@ export interface UseLiveDashboardResult {
   today: DateKey
   journeys: HomeJourneysSelection
   balances: CurrencyBalanceSummary[] | null
+  activity: ActivityDayGroup[]
+  notifications: ActivityItemView[]
   ledgerIssues: TripLedgerIssue[]
   error: string | null
   balancesError: string | null
@@ -38,6 +41,7 @@ const EMPTY_SNAPSHOT: LiveDashboardSnapshot = {
   trips: [],
   balances: null,
   ledgerIssues: [],
+  activity: [],
   error: null,
   balancesError: null,
 }
@@ -90,6 +94,7 @@ export function useLiveDashboard(initialToday?: DateKey): UseLiveDashboardResult
         trips: [],
         balances: null,
         ledgerIssues: [],
+        activity: [],
         error: null,
         balancesError: null,
       })
@@ -126,6 +131,16 @@ export function useLiveDashboard(initialToday?: DateKey): UseLiveDashboardResult
     () => resolveFirstName(userProfile, authUser),
     [userProfile, authUser],
   )
+  const activity = useMemo(
+    () => authUser && status === 'ready'
+      ? groupActivityByDay(snapshot.activity ?? [], authUser.uid, new Date())
+      : [],
+    [authUser?.uid, snapshot.activity, status, today],
+  )
+  const notifications = useMemo(
+    () => activity.flatMap((group) => group.items).slice(0, 6),
+    [activity],
+  )
 
   return {
     status,
@@ -133,6 +148,8 @@ export function useLiveDashboard(initialToday?: DateKey): UseLiveDashboardResult
     today,
     journeys,
     balances: status === 'ready' ? snapshot.balances : null,
+    activity,
+    notifications,
     ledgerIssues: status === 'ready' ? snapshot.ledgerIssues : [],
     error: snapshot.error,
     balancesError: snapshot.balancesError,

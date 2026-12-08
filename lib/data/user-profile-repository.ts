@@ -352,20 +352,20 @@ export async function updateUserDisplayName(nextDisplayName: string): Promise<Us
     const tripSplitId = handle ? formatTripSplitId(handle) : ''
     const photoURL = typeof data.photoURL === 'string' ? data.photoURL : authUser.photoURL ?? null
 
+    const publicRef = handle ? doc(db, 'publicProfiles', handle) : null
+    const publicSnap = publicRef ? await transaction.get(publicRef) : null
+
+    // Firestore transactions require all document reads before the first write.
     transaction.update(profileRef, {
       displayName: trimmed,
       updatedAt: serverTimestamp(),
     })
 
-    if (handle) {
-      const publicRef = doc(db, 'publicProfiles', handle)
-      const publicSnap = await transaction.get(publicRef)
-      if (publicSnap.exists()) {
-        transaction.update(publicRef, {
-          displayName: trimmed,
-          updatedAt: serverTimestamp(),
-        })
-      }
+    if (publicRef && publicSnap?.exists()) {
+      transaction.update(publicRef, {
+        displayName: trimmed,
+        updatedAt: serverTimestamp(),
+      })
     }
 
     return {

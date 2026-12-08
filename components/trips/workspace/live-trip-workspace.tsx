@@ -579,7 +579,7 @@ export function LiveTripWorkspace({
           <ArrowLeft className="size-4" aria-hidden="true" /> Back to your journeys
         </Link>
 
-        {isAdmin && trip.status === 'active' && liveTripInput && (
+        {isActiveMember && trip.status === 'active' && liveTripInput && (
           <div className="flex justify-end">
             <TripDetailsDialog trip={liveTripInput} version={currentTripVersion()} onSave={handleSaveLiveTrip} currencyLocked={true} saving={tripMutationBusy} />
           </div>
@@ -783,7 +783,7 @@ export function LiveTripWorkspace({
             version={currentTripVersion()}
             onSaveTrip={handleSaveLiveItinerary}
             readOnly={readOnly || trip.status === 'closed'}
-            canEdit={isAdmin}
+            canEdit={isActiveMember}
             saving={tripMutationBusy}
           />
         )}

@@ -222,6 +222,6 @@ export function toCreateTripInput(draft: CreateTripDraft): CreateTripInput {
     description: draft.description.trim() || undefined,
     cover: draft.cover,
     stops,
-    inviteEmails: draft.skipInvites ? [] : draft.invites.map((inv) => inv.email.trim().toLowerCase()),
+    inviteEmails: [],
   }
 }

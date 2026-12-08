@@ -411,7 +411,62 @@ describe('TripSplit Firestore security rules', () => {
   })
 
   describe('Trip settings and shared itinerary', () => {
-    it('allows admins to update active trip details but blocks members and currency changes', async () => {
+    it('allows a new trip batch to create its first stops with the Admin membership', async () => {
+      const db = testEnv.authenticatedContext(NEW_JOINER_UID).firestore()
+      const tripId = 'trip-created-with-initial-stops'
+      const inviteCode = 'NW24QX'
+      const batch = writeBatch(db)
+
+      batch.set(doc(db, 'trips', tripId), {
+        name: 'Patna to Gaya',
+        origin: 'Patna',
+        destination: 'Gaya',
+        startDate: '2026-12-10',
+        endDate: '2026-12-12',
+        baseCurrency: 'INR',
+        description: '',
+        cover: null,
+        route: ['Patna', 'Gaya'],
+        inviteCode,
+        memberIds: [NEW_JOINER_UID],
+        createdBy: NEW_JOINER_UID,
+        createdByName: 'Meera',
+        status: 'active',
+        itineraryStatus: 'draft',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      batch.set(doc(db, 'trips', tripId, 'members', NEW_JOINER_UID), {
+        userId: NEW_JOINER_UID,
+        name: 'Meera',
+        tripSplitId: '@meera_7m2q',
+        role: 'admin',
+        status: 'joined',
+        joinedAt: serverTimestamp(),
+      })
+      batch.set(doc(db, 'inviteCodes', inviteCode), {
+        tripId,
+        createdBy: NEW_JOINER_UID,
+        createdAt: serverTimestamp(),
+        status: 'active',
+      })
+      batch.set(doc(db, 'trips', tripId, 'stops', 'stop-patna'), {
+        id: 'stop-patna',
+        name: 'Patna',
+        order: 100,
+        modeToNext: 'train',
+      })
+      batch.set(doc(db, 'trips', tripId, 'stops', 'stop-gaya'), {
+        id: 'stop-gaya',
+        name: 'Gaya',
+        order: 200,
+      })
+
+      await assertSucceeds(batch.commit())
+    })
+
+    it('allows any active member to update trip details but blocks currency changes', async () => {
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
       await assertSucceeds(updateDoc(doc(adminDb, 'trips', TRIP_ID), {
         name: 'Rajasthan Roadtrip Updated',
@@ -425,8 +480,8 @@ describe('TripSplit Firestore security rules', () => {
       }))
 
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
-      await assertFails(updateDoc(doc(memberDb, 'trips', TRIP_ID), {
-        name: 'Unauthorized trip edit',
+      await assertSucceeds(updateDoc(doc(memberDb, 'trips', TRIP_ID), {
+        name: 'Collaborative member edit',
         updatedAt: serverTimestamp(),
       }))
       await assertFails(updateDoc(doc(adminDb, 'trips', TRIP_ID), {
@@ -465,46 +520,52 @@ describe('TripSplit Firestore security rules', () => {
       }))
     })
 
-    it('allows the Admin to add and reorder a stop with an atomic route update', async () => {
-      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
-      const batch = writeBatch(adminDb)
-      batch.set(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-ajmer'), {
+    it('allows any active member to add and reorder a stop with an atomic route update', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const batch = writeBatch(memberDb)
+      batch.set(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-ajmer'), {
         id: 'stop-ajmer',
         name: 'Ajmer',
         order: 1,
         modeToNext: 'train',
       })
-      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { order: 2 })
-      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 3 })
-      batch.update(doc(adminDb, 'trips', TRIP_ID), {
+      batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { order: 2 })
+      batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 3 })
+      batch.update(doc(memberDb, 'trips', TRIP_ID), {
         route: ['Jaipur', 'Ajmer', 'Jodhpur', 'Udaipur'],
         updatedAt: serverTimestamp(),
       })
       await assertSucceeds(batch.commit())
     })
 
-    it('allows Admin stop edits and removals only when the trip version is updated atomically', async () => {
-      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
-      const batch = writeBatch(adminDb)
-      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jaipur'), {
+    it('allows active members to edit and remove stops only when the trip version is updated atomically', async () => {
+      const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
+      const batch = writeBatch(memberDb)
+      batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jaipur'), {
         modeToNext: 'train',
         notes: 'Take the morning train',
       })
-      batch.delete(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'))
-      batch.update(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 1 })
-      batch.update(doc(adminDb, 'trips', TRIP_ID), {
+      batch.delete(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'))
+      batch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-udaipur'), { order: 1 })
+      batch.update(doc(memberDb, 'trips', TRIP_ID), {
         route: ['Jaipur', 'Udaipur'],
         updatedAt: serverTimestamp(),
       })
       await assertSucceeds(batch.commit())
     })
 
-    it('blocks members, unpaired stop writes, and closed-trip itinerary changes', async () => {
+    it('blocks outsiders, unpaired stop writes, and closed-trip itinerary changes', async () => {
       const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore()
       const memberBatch = writeBatch(memberDb)
       memberBatch.update(doc(memberDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { name: 'Member edit' })
       memberBatch.update(doc(memberDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
-      await assertFails(memberBatch.commit())
+      await assertSucceeds(memberBatch.commit())
+
+      const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore()
+      const outsiderBatch = writeBatch(outsiderDb)
+      outsiderBatch.update(doc(outsiderDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), { name: 'Outsider edit' })
+      outsiderBatch.update(doc(outsiderDb, 'trips', TRIP_ID), { updatedAt: serverTimestamp() })
+      await assertFails(outsiderBatch.commit())
 
       const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore()
       await assertFails(updateDoc(doc(adminDb, 'trips', TRIP_ID, 'stops', 'stop-jodhpur'), {
